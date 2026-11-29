@@ -11,6 +11,7 @@ import {
 } from '@erp/db';
 import { scopeOf } from '@/domain/access/permissions';
 import { ALL_EVENTS, pickEvent } from '@/lib/events';
+import { subtractAmounts } from '@/lib/money';
 import { matrixCodes } from '@/lib/numbering';
 import type { SessionUser } from './auth';
 import { db } from './db';
@@ -36,21 +37,42 @@ export interface MatrixView {
   event: ProjectEvent | null;
 }
 
+/** Ítem de la matriz tal como lo ofrece el registro de un pago (parte AB2). Importes en texto decimal exacto. */
+export interface PayableItem {
+  itemId: string;
+  code: string;
+  producto: string;
+  /** Texto secundario (el producto, cuando el nombre es el subproducto). */
+  detail: string | null;
+  eventName: string | null;
+  /** Costo: el subtotal de Requerimiento o, sin él, el que ya tiene en su orden. null: no se puede pagar. */
+  cost: string | null;
+  /** Lo que ya le pagaron los demás pagos (sin contar el que se edita). */
+  paidByOthers: string;
+  /** Orden en la que ya está el ítem (por un pago anterior); null si no tiene. */
+  orderId: string | null;
+  orderCode: string | null;
+}
+
 /**
- * Ítems de la matriz que todavía no están en ninguna orden: el registro de pago los puede
- * agregar a la suya (parte AB1). `view` debe cargarse con todos los eventos (`ALL_EVENTS`).
+ * Todos los ítems de la matriz para el registro de un pago: los que tienen saldo se pueden pagar
+ * (también los que ya recibieron un anticipo). `view` debe cargarse con todos los eventos
+ * (`ALL_EVENTS`); `own` es lo que el pago que se edita reparte a cada ítem.
  */
-export function paymentCandidates(view: MatrixView | null): { itemId: string; code: string; producto: string; eventName: string | null }[] {
+export function payableItems(view: MatrixView | null, own: ReadonlyMap<string, string> = new Map()): PayableItem[] {
   if (!view) return [];
   const eventNames = new Map(view.events.map((event) => [event.id, event.name]));
-  return view.items
-    .filter((item) => item.orderId === null)
-    .map((item) => ({
-      itemId: item.id,
-      code: item.code,
-      producto: item.eventId ? (item.subproducto ?? item.producto) : item.producto,
-      eventName: item.eventId ? (eventNames.get(item.eventId) ?? null) : null,
-    }));
+  return view.items.map((item) => ({
+    itemId: item.id,
+    code: item.code,
+    producto: item.eventId ? (item.subproducto ?? item.producto) : item.producto,
+    detail: item.eventId && item.subproducto ? item.producto : null,
+    eventName: item.eventId ? (eventNames.get(item.eventId) ?? null) : null,
+    cost: item.plannedCost ?? item.orderAmount,
+    paidByOthers: subtractAmounts(item.paidAmount ?? '0', own.get(item.id) ?? '0'),
+    orderId: item.orderId,
+    orderCode: item.orderCode,
+  }));
 }
 
 /**

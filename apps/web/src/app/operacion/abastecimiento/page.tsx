@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { listPayments, listProjectPaymentReceipts, listPurchaseOrders } from '@erp/db';
-import { PaymentReceiptCell, type ReceiptLink } from '@/components/operacion/payment-receipts';
-import { DeletePaymentButton, NewOrderForm } from '@/components/operacion/procurement';
+import { PaymentReceiptCell } from '@/components/operacion/payment-receipts';
+import { DeletePaymentButton } from '@/components/operacion/procurement';
 import { EventTabs } from '@/components/operacion/events';
 import { DemoBanner, Kpis, ModuleEmpty, SupplierName } from '@/components/operacion/shared';
 import { Card, EmptyState, Note, PageHeader, Pill } from '@/components/ui';
@@ -15,7 +15,6 @@ import { requirePageUser } from '@/server/auth';
 import { getCurrentProject } from '@/server/current-project';
 import { db } from '@/server/db';
 import { loadMatrixView } from '@/server/matrix';
-import { maxEvidenceBytes } from '@/server/storage';
 
 export const metadata: Metadata = { title: 'Abastecimiento' };
 
@@ -46,11 +45,8 @@ export default async function AbastecimientoPage({ searchParams }: { searchParam
   const manualPaid = compareAmounts(totals.paymentsAmount, sumAmounts([totals.paidAmount, totals.unallocatedPayments])) !== 0;
   // Lo comprometido por ítem: el monto de su orden o, si aún no tiene orden, su costo asignado.
   const committedTotal = sumAmounts([totals.orderedAmount, totals.unorderedCost]);
-  const receiptsByItem = new Map<string, ReceiptLink[]>();
-  for (const receipt of receipts) {
-    receiptsByItem.set(receipt.itemId, [...(receiptsByItem.get(receipt.itemId) ?? []), { id: receipt.id, filename: receipt.originalFilename }]);
-  }
-  const maxBytes = maxEvidenceBytes();
+  const receiptCount = new Map<string, number>();
+  for (const receipt of receipts) receiptCount.set(receipt.itemId, (receiptCount.get(receipt.itemId) ?? 0) + 1);
   const emptyOrders = orders.filter((order) => order.lineCount === 0).map((order) => order.code);
 
   return (
@@ -86,7 +82,7 @@ export default async function AbastecimientoPage({ searchParams }: { searchParam
       <Card
         title="Pagos registrados"
         actions={
-          canWrite && orders.length > 0 ? (
+          canWrite ? (
             <Link href="/operacion/abastecimiento/pagos/nuevo" className="btn btn-p">
               Registrar pago
             </Link>
@@ -98,9 +94,7 @@ export default async function AbastecimientoPage({ searchParams }: { searchParam
             <p>
               {!canWrite
                 ? 'Todavía no hay pagos en este proyecto.'
-                : orders.length > 0
-                  ? 'Registra el primer pago contra una orden.'
-                  : 'Crea primero una orden de compra (abajo).'}
+                : 'Registra el primer pago: en el mismo formulario eliges o creas la orden y los productos que se pagan.'}
             </p>
           </EmptyState>
         ) : (
@@ -181,7 +175,6 @@ export default async function AbastecimientoPage({ searchParams }: { searchParam
             </table>
           </div>
         )}
-        {canWrite ? <NewOrderForm projectId={project.id} /> : null}
         {emptyOrders.length > 0 ? (
           <p className="border-t border-line px-4 py-2.5 text-[0.71875rem] text-mut">
             {emptyOrders.length === 1 ? 'Orden sin ítems todavía: ' : 'Órdenes sin ítems todavía: '}
@@ -244,8 +237,7 @@ export default async function AbastecimientoPage({ searchParams }: { searchParam
                       <PaymentReceiptCell
                         itemId={item.id}
                         itemLabel={item.code}
-                        receipts={receiptsByItem.get(item.id) ?? []}
-                        maxBytes={maxBytes}
+                        count={receiptCount.get(item.id) ?? 0}
                         canEdit={canWrite}
                       />
                     </td>
@@ -277,9 +269,9 @@ export default async function AbastecimientoPage({ searchParams }: { searchParam
         </Note>
       ) : null}
       <Note>
-        «Órdenes por entregable» solo refleja los pagos: la orden y el costo de cada producto se eligen al registrar un pago (puede ser un
-        anticipo) y lo pagado es la suma de lo que le reparten los pagos. A un ítem no se le puede pagar más que su costo: súbelo en el
-        registro del pago. Un ítem con pagos no cambia de orden. En «Comprobante» se sube la foto de cada pago del ítem; el link de pago se
+        «Órdenes por entregable» solo refleja los pagos: la orden y los productos se eligen al registrar cada pago, y el costo es el
+        subtotal del ítem en Requerimiento. Cada anticipo es un pago aparte: un producto se puede volver a elegir hasta quedar pagado por
+        completo. Un ítem con pagos no cambia de orden. En «Comprobante» se suben las fotos de los pagos del ítem; el link de pago se
         llenará cuando exista.
       </Note>
     </>

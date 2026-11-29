@@ -16,7 +16,8 @@ export class BusinessRuleError extends Error {
     | 'allocation_exceeds_balance'
     | 'allocation_exceeds_payment'
     | 'allocation_other_order'
-    | 'payment_has_allocations';
+    | 'payment_has_allocations'
+    | 'item_without_cost';
   /** Ítem al que se refiere la regla, cuando aplica. */
   readonly itemId: string | null;
   constructor(rule: BusinessRuleError['rule'], itemId: string | null = null) {
@@ -297,6 +298,27 @@ async function applyLineCosts(db: Queryable, orderId: string, input: PaymentInpu
         AND purchase_order_lines.amount <> EXCLUDED.amount`,
     [orderId, itemIds, amounts],
   );
+}
+
+/**
+ * Costo de cada ítem para ponerlo en la orden al pagarlo (parte AB2): su subtotal de
+ * Requerimiento (`item_plans.planned_cost`) o, si no tiene, el costo que ya tiene en su orden.
+ * Un ítem sin ninguno de los dos no se puede pagar. Devuelve los costos en el orden recibido.
+ */
+export async function plannedLineCosts(db: Queryable, itemIds: readonly string[]): Promise<PaymentAllocation[]> {
+  if (itemIds.length === 0) return [];
+  const { rows } = await db.query<{ itemId: string; amount: string | null }>(
+    `SELECT t.item_id AS "itemId", COALESCE(p.planned_cost, l.amount)::numeric(14,2) AS amount
+       FROM unnest($1::uuid[]) WITH ORDINALITY AS t(item_id, position)
+       LEFT JOIN item_plans p ON p.tdr_item_id = t.item_id
+       LEFT JOIN purchase_order_lines l ON l.tdr_item_id = t.item_id
+      ORDER BY t.position`,
+    [itemIds],
+  );
+  return rows.map((row) => {
+    if (row.amount === null) throw new BusinessRuleError('item_without_cost', row.itemId);
+    return { itemId: row.itemId, amount: row.amount };
+  });
 }
 
 /**

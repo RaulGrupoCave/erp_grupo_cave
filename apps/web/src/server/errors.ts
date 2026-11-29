@@ -16,9 +16,10 @@ const RULE_MESSAGES: Record<BusinessRuleError['rule'], string> = {
     'El ítem tiene pagos repartidos. Quita antes su parte en esos pagos (botón «Editar» de cada pago) y después cámbialo o quítalo de la orden.',
   allocation_exceeds_balance: `Un ítem recibiría más que su costo en la orden. ${RAISE_COST_FIRST}`,
   allocation_exceeds_payment: 'El reparto entre los ítems suma más que el monto del pago.',
-  allocation_other_order: 'Uno de los ítems ya no pertenece a la orden del pago. Recarga la página.',
+  allocation_other_order: 'Uno de los ítems ya tiene pagos en otra orden. Recarga la página y vuelve a agregarlo.',
   payment_has_allocations:
-    'Este pago ya está repartido entre ítems de su orden. Guárdalo primero sin reparto (importes en blanco) y después cámbialo de orden.',
+    'Este pago ya tiene ítems de su orden: no se puede pasar a otra. Regístralo como un pago nuevo en la otra orden.',
+  item_without_cost: 'Uno de los ítems no tiene subtotal. Ponle su precio en Requerimiento antes de pagarlo.',
 };
 
 /** Mensajes de las reglas que la base aplica con triggers (por nombre de tabla). */

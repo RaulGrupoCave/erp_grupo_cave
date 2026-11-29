@@ -10,6 +10,7 @@
 | Catálogos en Administración y alta automática de trabajador/proveedor (parte A) | **Completado en local (2026-11-28)**; probado por el usuario; `0013` aplicada en `erp`, `erp_test` y Supabase (2026-11-28). Resultado abajo |
 | Ejecución: «Generar informe» en PDF con las fotografías de cada ítem (parte E1) | **Completado en local (2026-11-29)**; aprobado con E1-D1 = sharp, E1-D2 = todos los ítems, E1-D3 = por evento, E1-D4 = quien tiene `evidence.read`, E1-D5 = sin costos. Resultado abajo |
 | Abastecimiento: pagos primero, orden e ítem desde el pago, foto del comprobante y link de pago (parte AB1) | **Completado en local (2026-11-29)**; aprobado con AB-D1 = todos los ítems, de solo lectura; AB-D2 = costo escrito en el pago (anticipos); AB-D3 = foto y link por ítem. `0014` en `erp`, `erp_test` y Supabase (2026-11-29). Resultado abajo |
+| Abastecimiento: registro de pago en un paso, anticipos sucesivos y comprobante con el cargador de Ejecución (parte AB2) | **Completado en local (2026-11-29)**; aprobado con las recomendaciones AB2-D1…AB2-D4 (cada anticipo es un pago aparte, con su fila). Sin migración. Resultado abajo |
 | Planificación: columna Días y sin Contrato (parte P1) | **Completado en local (2026-11-29)**; aprobado. Resultado abajo |
 | Requerimiento: P. unit y Subtotal editables (parte R3) | **Completado en local (2026-11-29)**; R3-D1 = se recalcula, R3-D2 = contabilidad también cambia el proveedor. Resultado abajo |
 | Requerimiento: proveedor elegible por ítem (parte R2) | **Completado en local (2026-11-29)**; aprobado por el usuario. Resultado abajo |
@@ -64,6 +65,44 @@ Las tareas completadas (usuarios y permisos, control de campo en Ejecución, rep
 - **E1-D5 — P. unit y Subtotal.** Mostrarlos como en Requerimiento (solo a quien puede ver costos, `canSeeItemCosts`) o quitarlos porque es un informe de cumplimiento.
 
 **Riesgos:** tiempo y memoria al generar con muchas fotos (se lee y reduce una a una, con concurrencia acotada); en Netlify las funciones tienen límites de duración y de tamaño de respuesta (unos 6 MB sin streaming), así que un evento con muchas fotos podría no descargarse una vez publicado: se mide en local y, si hace falta, se propone después generar el PDF en segundo plano y guardarlo en el almacenamiento privado. Las fotos conservan su contenido; al reducirlas con `sharp` se descartan los metadatos EXIF (incluida la ubicación), lo que conviene para un documento que se comparte.
+
+## Tarea propuesta: registro de pago en un paso (parte AB2, 2026-11-29)
+
+**Estado:** completado en local el 2026-11-29. Aprobado por el usuario con las cuatro recomendaciones; sobre AB2-D1 precisó que lo importante es registrar dos o más anticipos sin modificar el anterior y que cada pago tenga su propia línea en «Pagos registrados». Sustituye AB-D2 de la parte AB1 (el costo deja de escribirse en el pago).
+
+**Resultado:**
+
+- Formulario de pago (`payment-form.tsx`): orden existente o «＋ Nueva orden…» (se crea en la transacción del pago), fecha, forma, respaldo y concepto opcional; «Ítems de este pago» con Costo (solo lectura), A pagar, Ya pagado y Saldo (lo que queda tras este pago); «Productos por pagar» siempre visible, con buscador, filtro por evento, «+ Agregar» en la primera columna y un máximo de 100 filas dibujadas. Un ítem con anticipo sigue en la lista hasta quedar pagado; al agregarlo, el pago toma su orden. Sin campo «Monto» ni botones de reparto.
+- Servidor: `savePayment` calcula el monto (suma de «A pagar»), toma el costo con `plannedLineCosts` (subtotal de Requerimiento o, sin él, el costo que ya tiene en la orden; regla nueva `item_without_cost`), crea la orden si es nueva y arma el concepto «Pago de 1.1…» si llega vacío. Se quitaron la acción `createOrder`, `NewOrderForm`, `parseLineCosts`, `orderFormSchema` y `paymentCandidates` (ahora `payableItems`).
+- Comprobante: `EvidenceUploader` recibe `kind` (`evidence` | `receipt`); página `abastecimiento/comprobantes/[itemId]` (`procurement.read`; sube y elimina quien tiene `procurement.write`), igual a la de fotografías de Ejecución; la celda «Comprobante» enlaza a ella con el número de fotos. `listItemPaymentReceipts` en `@erp/db`. Rutas y permisos de comprobantes sin cambios.
+- Pruebas: `db` 124 (2 nuevas: costo desde el subtotal y dos anticipos + saldo como tres pagos sin tocar los anteriores), `web` 174, typecheck, lint de `src` (2 avisos previos en `inline.tsx`) y build. En `web-verificacion` («PRUEBA etapa D», costo de prueba 1.000 en el ítem 1.1): pago 1 con orden nueva y anticipo de 300; pago 2 de 300 (la orden se fija sola); pago 3 con el saldo propuesto de 400 → tres filas en «Pagos registrados», ítem «Pagado» y fuera de la lista; edición de un pago abre con su orden fija; comprobante subido y eliminado con el cargador a 375 px (sin desbordar el ancho). Se deshicieron los datos de prueba (pagos, comprobante, costos y la orden vacía; quedan sus entradas en `audit_log`). En Graduaciones UNEMI solo se abrió el formulario y se probó el buscador, sin guardar.
+- No probado: «Tomar foto» con la cámara de un teléfono real, la subida de comprobantes contra Supabase Storage, ni la edición de un pago antiguo con parte «sin repartir» (solo existe en la demostración).
+
+**Pedido del usuario:** (1) tras un pago parcial, el ítem debe poder elegirse de nuevo para el siguiente anticipo y solo desaparecer cuando esté pagado por completo; (2) el comprobante usa el mismo componente de fotografías de Ejecución (subir o tomar foto con el teléfono); (3) registrar un pago tiene demasiados pasos: en el mismo formulario se crea o elige la orden, la fecha, la forma de pago y el respaldo; la lista de productos está siempre a la vista y de ella se agrega lo que se paga, sin escribir antes un monto; columnas de los ítems, en este orden: **Costo** (no editable), **A pagar**, **Ya pagado**, **Saldo**.
+
+**Hoy:** el selector «Producto que se paga» solo lista ítems sin orden (`paymentCandidates`), así que un ítem con anticipo desaparece de él; hay que escribir primero el monto del pago y el costo de cada ítem; la orden se crea en otra tarjeta; el comprobante es un botón «+ Foto» sin vista previa ni «Tomar foto».
+
+**Pasos:**
+
+1. **Formulario de pago** (`payment-form.tsx`, páginas `pagos/nuevo` y `pagos/[id]/editar`):
+   - Cabecera: Orden (lista con las existentes y «＋ Nueva orden…», que abre el campo del código; se crea al guardar, en la misma transacción), Fecha, Forma de pago, Respaldo y Concepto (AB2-D3).
+   - «Productos por pagar», siempre visible: todos los ítems con saldo (sin orden, o con anticipo), con buscador y filtro por evento, y un botón «Agregar» por fila. Un ítem pagado por completo no aparece.
+   - «Ítems de este pago»: Ítem, Producto, Costo (solo lectura), A pagar (campo), Ya pagado, Saldo, y «Quitar». «A pagar» se propone con el saldo y se puede bajar (anticipo). Se quitan el campo «Monto» y los botones de reparto: el **monto del pago es la suma de «A pagar»**, calculada también en el servidor.
+2. **Servidor** (`savePayment`, `schemas.ts`, `procurement-edits.ts`): sin `amount` ni `costo:<ítem>` en el formulario; el costo del ítem en la orden lo lee el servidor (AB2-D2); alta opcional de la orden dentro de la transacción del pago; siguen las reglas vigentes (no pagar más que el costo, control de versión, `authorize('procurement.write')` y `audit` en la misma transacción).
+3. **Abastecimiento** (`page.tsx`): la tarjeta «Pagos registrados» pierde el formulario «Nueva orden» y «Registrar pago» se muestra aunque no haya órdenes.
+4. **Comprobante** (AB2-D4): `EvidenceUploader` acepta el destino de la subida (evidencias o comprobantes) y se usa en una página por ítem, `abastecimiento/comprobantes/[itemId]`, igual a la de fotografías de Ejecución (elegir varias, «Tomar foto», vista previa, «Guardar», galería con eliminar). La celda «Comprobante» de la matriz enlaza a esa página con el número de fotos. Rutas y permisos de comprobantes no cambian.
+5. Pruebas: repositorio (segundo anticipo del mismo ítem, pago que crea la orden, monto = suma, ítem sin costo rechazado), esquemas, cobertura de `authorize`; typecheck, lint de `src`, build; en `web-verificacion`: anticipo → segundo anticipo → pagado (sale de la lista), orden nueva desde el pago, comprobante con el cargador a 375 px; deshacer los datos de prueba. Actualizar AGENTS.md §2 y `MEMORY.md`.
+
+**Datos e infraestructura:** sin dependencias nuevas. Sin migración, salvo que se elija la alternativa de AB2-D1.
+
+**Decisiones:**
+
+- **AB2-D1 — ítem con anticipo en otra orden.** Hoy un ítem pertenece a una sola orden (restricción de la base). Recomendado: mantenerlo; al agregar un ítem que ya tiene anticipo, el pago **toma la orden de ese ítem** (se indica en pantalla) y la lista deja de ofrecer ítems de otras órdenes. Alternativa: permitir que cada anticipo vaya en una orden distinta (migración `0015` y cambio del modelo de órdenes, que de todos modos se rediseña en la Fase 6).
+- **AB2-D2 — qué es «Costo».** Recomendado: el **Subtotal del ítem en Requerimiento** (`planned_cost`); al guardar, el costo en la orden se iguala a ese subtotal. Un ítem sin subtotal no se puede pagar hasta ponérselo en Requerimiento, y si el subtotal baja por debajo de lo ya pagado el pago se rechaza con aviso.
+- **AB2-D3 — Concepto.** El pedido no lo menciona y la base lo exige. Recomendado: campo opcional; vacío se guarda «Pago de 1.1, 1.2…» con los ítems. Alternativa: quitarlo de la pantalla.
+- **AB2-D4 — dónde se sube el comprobante.** Recomendado: página por ítem desde la celda «Comprobante» (el comprobante sigue siendo por ítem, AB-D3). Alternativa: además, el cargador dentro del formulario de pago, que guarda la foto en cada ítem pagado.
+
+**Riesgos:** un pago existente con parte «sin repartir» perderá esa parte al editarlo (su monto pasa a ser la suma de sus ítems); se avisa en el formulario. Con 593 ítems, la lista necesita buscador y filtro por evento para ser usable en el celular. Si el subtotal de Requerimiento cambia después de un pago, el costo en la orden se actualiza en el siguiente pago, no antes.
 
 ## Tarea propuesta: Abastecimiento con los pagos primero (parte AB1, 2026-11-29)
 

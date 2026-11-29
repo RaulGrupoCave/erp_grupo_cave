@@ -4,8 +4,6 @@ import {
   checkChangeSchema,
   firstIssue,
   mountChangeSchema,
-  orderFormSchema,
-  parseLineCosts,
   parsePaymentAllocations,
   paymentFormSchema,
   planChangeSchema,
@@ -107,42 +105,20 @@ describe('cambios de estado', () => {
 });
 
 describe('órdenes y pagos', () => {
-  it('orden nueva: exige proyecto y código', () => {
-    expect(orderFormSchema.parse({ projectId: ITEM, code: '  OC-019 ' })).toEqual({ projectId: ITEM, code: 'OC-019' });
-    expect(orderFormSchema.safeParse({ projectId: ITEM, code: ' ' }).success).toBe(false);
-    expect(orderFormSchema.safeParse({ projectId: 'x', code: 'OC-1' }).success).toBe(false);
-  });
-
-  it('costo en la orden desde el pago: exacto, obligatorio en los ítems con reparto (AB1)', () => {
-    const paid = new Set([ITEM]);
-    expect(parseLineCosts({ [`costo:${ITEM}`]: '8.400,50', [`costo:${OTHER}`]: '0' }, paid)).toEqual({
-      lineCosts: [
-        { itemId: ITEM, amount: '8400.50' },
-        { itemId: OTHER, amount: '0' },
-      ],
-      fieldErrors: {},
-    });
-    // Vacío sin reparto: sin cambio. Vacío con reparto: error.
-    expect(parseLineCosts({ [`costo:${OTHER}`]: '' }, paid)).toEqual({ lineCosts: [], fieldErrors: {} });
-    expect(parseLineCosts({ [`costo:${ITEM}`]: '' }, paid).fieldErrors[`costo:${ITEM}`]).toBeDefined();
-    for (const value of ['-1', '1,234', 'abc']) {
-      expect(parseLineCosts({ [`costo:${ITEM}`]: value }, paid).fieldErrors[`costo:${ITEM}`], value).toBeDefined();
-    }
-    expect(parseLineCosts({ 'costo:x': '1' }, paid).fieldErrors['costo:x']).toEqual(['Ítem no válido.']);
-  });
-
-  it('pago: valida fecha, monto mayor que cero y listas', () => {
-    const base = { orderId: ITEM, paidOn: '2026-11-14', concept: ' Anticipo  50% ', method: 'transfer', amount: '8.400', support: 'none' };
-    expect(paymentFormSchema.parse(base)).toEqual({ ...base, concept: 'Anticipo 50%', amount: '8400' });
+  it('pago: orden existente o nueva con código, fecha y listas; sin monto y con concepto opcional (AB2)', () => {
+    const base = { projectId: OTHER, orderId: ITEM, paidOn: '2026-11-14', concept: ' Anticipo  50% ', method: 'transfer', support: 'none' };
+    expect(paymentFormSchema.parse(base)).toEqual({ ...base, concept: 'Anticipo 50%', orderCode: null });
+    expect(paymentFormSchema.parse({ ...base, concept: '  ' }).concept).toBeNull();
+    expect(paymentFormSchema.parse({ ...base, orderId: '__nueva__', orderCode: ' OC-019 ' }).orderCode).toBe('OC-019');
     const bad = (patch: Record<string, string>) => paymentFormSchema.safeParse({ ...base, ...patch }).success;
-    expect(bad({ amount: '0' })).toBe(false);
-    expect(bad({ amount: '' })).toBe(false);
+    expect(bad({ orderId: '__nueva__' })).toBe(false);
+    expect(bad({ orderId: '__nueva__', orderCode: ' ' })).toBe(false);
     expect(bad({ paidOn: '' })).toBe(false);
     expect(bad({ paidOn: '14/11/2026' })).toBe(false);
     expect(bad({ method: 'bitcoin' })).toBe(false);
     expect(bad({ support: '' })).toBe(false);
     expect(bad({ orderId: '' })).toBe(false);
-    expect(bad({ concept: '  ' })).toBe(false);
+    expect(bad({ projectId: 'x' })).toBe(false);
   });
 
   it('reparto del pago: ignora vacíos y ceros, admite repartir solo una parte y no más que el monto', () => {

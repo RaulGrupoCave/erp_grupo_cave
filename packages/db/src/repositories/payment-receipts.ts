@@ -40,6 +40,12 @@ export async function listProjectPaymentReceipts(db: Queryable, projectId: strin
   return rows;
 }
 
+/** Comprobantes de un ítem, del más antiguo al más reciente. */
+export async function listItemPaymentReceipts(db: Queryable, itemId: string): Promise<PaymentReceipt[]> {
+  const { rows } = await db.query<PaymentReceipt>(`SELECT ${COLUMNS} FROM ${FROM} WHERE r.tdr_item_id = $1 ORDER BY r.uploaded_at, r.id`, [itemId]);
+  return rows;
+}
+
 export async function getPaymentReceiptFile(db: Queryable, id: string): Promise<PaymentReceiptFile | null> {
   const { rows } = await db.query<PaymentReceiptFile>(
     `SELECT ${COLUMNS}, r.storage_provider AS "storageProvider", r.storage_key AS "storageKey" FROM ${FROM} WHERE r.id = $1`,

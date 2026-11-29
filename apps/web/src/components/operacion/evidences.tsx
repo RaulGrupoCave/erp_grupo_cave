@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { formatBytes } from '@/lib/format';
 import { checkImageSize, IMAGE_ACCEPT, IMAGE_ERROR_MESSAGES } from '@/lib/image';
 import { prepareEvidenceUpload, removeEvidence } from '@/server/actions/evidences';
+import { preparePaymentReceiptUpload } from '@/server/actions/payment-receipts';
 import { InlineError, useInlineSave } from './inline';
 
 /** Fotografía elegida que todavía no se ha guardado en el servidor. */
@@ -23,8 +24,11 @@ const fileKey = (file: File) => `${file.name}:${file.size}:${file.lastModified}`
  * Carga de fotografías de un ítem en dos pasos: primero se eligen (quedan en una lista con su
  * vista previa, sin enviarse) y solo se guardan al pulsar «Guardar». El servidor valida de
  * nuevo tamaño y contenido de cada archivo.
+ *
+ * `kind` elige el destino: fotografías de cumplimiento del ítem (Ejecución) o fotografías del
+ * comprobante de pago del ítem (Abastecimiento, sin descripción).
  */
-export function EvidenceUploader({ itemId, maxBytes }: { itemId: string; maxBytes: number }) {
+export function EvidenceUploader({ itemId, maxBytes, kind = 'evidence' }: { itemId: string; maxBytes: number; kind?: UploadKind }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
@@ -90,7 +94,7 @@ export function EvidenceUploader({ itemId, maxBytes }: { itemId: string; maxByte
     for (const entry of queue) {
       patch(entry.key, { status: 'uploading', message: undefined });
       try {
-        const response = await sendPhoto(itemId, entry.file, description);
+        const response = await sendPhoto(kind, itemId, entry.file, description);
         const payload = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
         if (response.status === 201 && payload.ok) saved.push(entry.key);
         else patch(entry.key, { status: 'error', message: payload.error ?? 'No se pudo guardar la fotografía.' });
@@ -123,7 +127,7 @@ export function EvidenceUploader({ itemId, maxBytes }: { itemId: string; maxByte
   return (
     <div className="p-4">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-55 flex-1">
+        <div className={kind === 'receipt' ? 'hidden' : 'min-w-55 flex-1'}>
           <label className="label" htmlFor="foto-descripcion">
             Descripción (opcional, se aplica a las fotos que guardes ahora)
           </label>
@@ -231,13 +235,22 @@ export function EvidenceUploader({ itemId, maxBytes }: { itemId: string; maxByte
   );
 }
 
+/** Destino de las fotografías del cargador. */
+export type UploadKind = 'evidence' | 'receipt';
+
+const UPLOADS = {
+  evidence: { prepare: prepareEvidenceUpload, path: 'evidencias' },
+  receipt: { prepare: preparePaymentReceiptUpload, path: 'comprobantes' },
+} as const;
+
 /**
  * Envía una fotografía. Si el servidor ofrece subida directa (almacenamiento remoto), el archivo
  * va del celular a Supabase Storage con un permiso de un solo uso y después se registra; si no,
  * se envía al servidor como formulario.
  */
-async function sendPhoto(itemId: string, file: File, description: string): Promise<Response> {
-  const target = await prepareEvidenceUpload({ itemId, size: file.size, type: file.type });
+async function sendPhoto(kind: UploadKind, itemId: string, file: File, description: string): Promise<Response> {
+  const { prepare, path } = UPLOADS[kind];
+  const target = await prepare({ itemId, size: file.size, type: file.type });
   if (!target.ok) return Response.json({ ok: false, error: target.message }, { status: 400 });
   if (target.mode === 'direct') {
     const uploaded = await fetch(target.url, {
@@ -246,7 +259,7 @@ async function sendPhoto(itemId: string, file: File, description: string): Promi
       headers: { 'content-type': file.type || 'application/octet-stream', 'x-upsert': 'false' },
     });
     if (!uploaded.ok) return Response.json({ ok: false, error: 'No se pudo subir la fotografía al almacenamiento.' }, { status: 502 });
-    return fetch(`/api/items/${itemId}/evidencias`, {
+    return fetch(`/api/items/${itemId}/${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ key: target.key, filename: file.name, descripcion: description }),
@@ -255,7 +268,7 @@ async function sendPhoto(itemId: string, file: File, description: string): Promi
   const body = new FormData();
   body.append('foto', file);
   body.append('descripcion', description);
-  return fetch(`/api/items/${itemId}/evidencias`, { method: 'POST', body });
+  return fetch(`/api/items/${itemId}/${path}`, { method: 'POST', body });
 }
 
 /** Botón que elimina una fotografía tras confirmar. */

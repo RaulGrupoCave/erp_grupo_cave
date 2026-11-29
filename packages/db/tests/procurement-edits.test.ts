@@ -32,6 +32,7 @@ import {
   listPurchaseOrders,
   loadDbConfig,
   PgErrorCode,
+  plannedLineCosts,
   resetManualPaidAmounts,
   saveItemPlan,
   setItemOrder,
@@ -483,6 +484,44 @@ describe('pago que elige la orden y el ítem (parte AB1)', () => {
     );
     expect(getPgErrorCode(foreign)).toBe(PgErrorCode.checkViolation);
     expect(await line(a.extractionId)).toEqual(['OC-001', '100.00', '50.00', '50.00', 'partial', 2]);
+  });
+});
+
+describe('pago con el costo de Requerimiento (parte AB2)', () => {
+  const plan = (itemId: string, cost: string) =>
+    client.query(`INSERT INTO item_plans (tdr_item_id, planned_cost, contract_status) VALUES ($1, $2, 'pending')`, [itemId, cost]);
+
+  it('toma el subtotal del ítem como costo y exige que exista', async () => {
+    const { projectId, items } = await seed();
+    await plan(items[0], '100');
+    expect(await plannedLineCosts(client, [items[0]])).toEqual([{ itemId: items[0], amount: '100.00' }]);
+    expect(await plannedLineCosts(client, [])).toEqual([]);
+    expect(await rule(() => plannedLineCosts(client, [items[0], items[1]]))).toEqual(['item_without_cost', items[1]]);
+    // Sin subtotal pero ya en una orden: vale el costo de la orden.
+    const order = await createPurchaseOrder(client, projectId, 'OC-001');
+    await createPayment(client, input(order, { amount: '5', allocations: [{ itemId: items[1], amount: '5' }], lineCosts: [{ itemId: items[1], amount: '30' }] }));
+    expect(await plannedLineCosts(client, [items[1]])).toEqual([{ itemId: items[1], amount: '30.00' }]);
+  });
+
+  it('registra dos anticipos y el saldo del mismo ítem como pagos separados, sin tocar los anteriores', async () => {
+    const { projectId, extractionId, items } = await seed();
+    await plan(items[0], '100');
+    const order = await createPurchaseOrder(client, projectId, 'OC-001');
+    const pay = async (amount: string) =>
+      createPayment(client, input(order, { amount, allocations: [{ itemId: items[0], amount }], lineCosts: await plannedLineCosts(client, [items[0]]) }));
+    const first = await pay('30');
+    expect((await line(extractionId)).slice(0, 5)).toEqual(['OC-001', '100.00', '30.00', '70.00', 'partial']);
+    const second = await pay('30');
+    expect((await line(extractionId)).slice(0, 5)).toEqual(['OC-001', '100.00', '60.00', '40.00', 'partial']);
+    await pay('40');
+    expect((await line(extractionId)).slice(0, 5)).toEqual(['OC-001', '100.00', '100.00', '0.00', 'paid']);
+    // Tres pagos, cada uno con su fila; los dos primeros siguen en su versión inicial.
+    const payments = await listPayments(client, projectId);
+    expect(payments.map((payment) => payment.amount).sort()).toEqual(['30.00', '30.00', '40.00']);
+    expect((await getPayment(client, first))?.version).toBe(1);
+    expect((await getPayment(client, second))?.version).toBe(1);
+    // Pagado por completo: un pago más se rechaza.
+    expect(await rule(() => pay('1'))).toEqual(['allocation_exceeds_balance', items[0]]);
   });
 });
 
