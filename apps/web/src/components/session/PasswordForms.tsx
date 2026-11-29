@@ -29,7 +29,7 @@ export function PasswordSignInForm() {
         </label>
         <input id="password" name="password" type="password" className="field" autoComplete="current-password" required />
       </div>
-      <button type="submit" className="btn btn-p justify-center !py-2.5" disabled={pending}>
+      <button type="submit" className="btn btn-p justify-center py-2.5" disabled={pending}>
         {pending ? 'Entrando…' : 'Entrar'}
       </button>
       <Message text={state?.message} />

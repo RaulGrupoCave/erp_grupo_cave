@@ -149,7 +149,7 @@ export function scopeOf(user: { role: UserRole; workerId: string | null }): Scop
 /** Página de inicio según el rol. */
 export function homePath(role: UserRole): string {
   if (role === 'supplier') return '/proveedor';
-  if (role === 'field') return '/operacion/planificacion';
+  if (role === 'field') return '/operacion/ejecucion';
   return '/operacion/requerimiento';
 }
 
