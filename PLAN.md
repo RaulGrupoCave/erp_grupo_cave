@@ -8,6 +8,9 @@
 | Adaptador de IA (etapa C, subfase 1.3) | **Pendiente:** falta que el usuario elija proveedor y tenga clave de API |
 | Etapa D (subfase 1.4): matriz editable y confirmación | **Completado (2026-11-27)**; pendiente la revisión del usuario. Resultado abajo; retirar tras la revisión |
 | Catálogos en Administración y alta automática de trabajador/proveedor (parte A) | **Completado en local (2026-11-28)**; probado por el usuario; `0013` aplicada en `erp`, `erp_test` y Supabase (2026-11-28). Resultado abajo |
+| Requerimiento: P. unit y Subtotal editables (parte R3) | **Completado en local (2026-11-29)**; R3-D1 = se recalcula, R3-D2 = contabilidad también cambia el proveedor. Resultado abajo |
+| Requerimiento: proveedor elegible por ítem (parte R2) | **Completado en local (2026-11-29)**; aprobado por el usuario. Resultado abajo |
+| Requerimiento: columnas de la matriz por evento y descarga en PDF (parte R) | **Completado en local (2026-11-29)**; aprobado con pdfkit. Pendiente la revisión del usuario; siguen más cambios a la pantalla. Resultado abajo |
 | Subida a Supabase y uso desde celulares (parte S) | **En progreso.** Aprobado el 2026-11-27 con las recomendaciones S-D1…S-D8 (sin cargar usuarios: los crea el usuario). Hechos S0–S6; faltan primer superusuario (usuario), publicación (S7) y respaldos (S8) |
 
 ### Camino a las primeras pruebas (orden acordado, 2026-11-27)
@@ -24,6 +27,89 @@ Cada punto necesita su propio plan y aprobación.
 7. **Datos reales y piloto.**
 
 Las tareas completadas (usuarios y permisos, control de campo en Ejecución, reparto de pagos, demostración y fotografías, etapas A–C de Requerimiento, subfase 1.1) se retiraron de este archivo. Sus decisiones vigentes están en `AGENTS.md`, su estado en `MEMORY.md` y su detalle en el historial de Git.
+
+---
+
+## Tarea propuesta: P. unit y Subtotal editables en Requerimiento (parte R3, 2026-11-29)
+
+**Estado:** completado en local el 2026-11-29. Decisiones del usuario: **R3-D1** el Subtotal se recalcula al cambiar el P. unit (y se puede escribir a mano); **R3-D2** contabilidad recibe `items.plan_cost` (precio, subtotal y también proveedor, en Requerimiento y Planificación) en vez de un permiso nuevo. AGENTS.md §2 actualizado.
+
+**Resultado:** `saveItemPlan` guarda `unitPrice` y recalcula `planned_cost = round(P. unit × cant × días, 2)` en la misma sentencia (sin recalcular si falta cant. o días, si se envía el subtotal o si se quita el precio); esquema `unitPrice` con hasta 4 decimales; `PriceCells` en `inline.tsx`; `formatUnitPrice` para mostrar el precio (pantalla y PDF). Pruebas: `db` 118 (2 nuevas: recálculo y sin cant./días), `web` 168 (esquema, permisos de contabilidad y formato), typecheck, lint de `src` y build. En `web-verificacion`: superusuario cambió el ítem 1.2 de Quito (P. unit 60 → Subtotal 180; Subtotal a mano 175, visto en el PDF) y contabilidad (55 → 165); ambos se restauraron a 50 / 150 (quedan las entradas en `audit_log`). Bryan Oña (campo) ve en Cuenca solo su ítem, con los campos editables. El rechazo a un ítem ajeno lo hace `authorize(..., { itemId })`, ya cubierto; no se probó en el navegador.
+
+**Propuesta original:**
+
+**Objetivo:** en la matriz por evento, P. unit y Subtotal son campos de texto que se guardan al salir de la celda (Enter guarda, Escape cancela), como el costo de Planificación. Pueden editarlos el superusuario y contabilidad en todos los ítems, y el empleado de campo solo en los suyos.
+
+**Pasos:**
+
+- **Datos:** `item_plans.unit_price` ya existe (migración `0011`), pero no se puede guardar desde la app: añadir `unitPrice` a `ItemPlanInput`/`PLAN_COLUMNS` (`packages/db/.../item-edits.ts`, incluido el `INSERT` del primer guardado) y al esquema `planChangeSchema` (importe ≥ 0 con hasta 2 decimales, vacío = sin precio). Sin migración.
+- **Cálculo (R3-D1):** en Quito, los 63 ítems con precio cumplen Subtotal = P. unit × Cant. × Días. Recomendado: al cambiar P. unit, el servidor recalcula el Subtotal con esa fórmula en SQL (decimal exacto, redondeo a centavos) en la misma transacción; el Subtotal también se puede escribir a mano (queda como lo escribió, sin tocar P. unit). Si falta Cant. o Días, el Subtotal no se recalcula.
+- **Permisos (R3-D2):** hoy contabilidad solo lee (AGENTS.md §2). Recomendado: un permiso nuevo `items.price` (superusuario, contabilidad y campo con su alcance) solo para P. unit y Subtotal; así contabilidad no gana además cambiar proveedor ni contrato. La acción `updateItemPlan` exige `items.price` para esos dos campos y `authorize(..., { itemId })` mantiene el alcance del campo. Actualizar AGENTS.md §2 y las pruebas de permisos.
+- **Pantalla:** componente `PriceCells` en `inline.tsx` (P. unit y Subtotal con un mismo guardado y versión, para que no choquen). Quien no tiene el permiso ve el texto como hoy. El pie y el PDF usan lo guardado (sin cambios).
+- **Reglas que siguen:** control de versión (si otro lo cambió, aviso y recarga del valor) e historial en `audit_log`. Un subtotal menor que lo ya pagado por órdenes se rechaza con el mensaje de siempre («primero se sube el costo»).
+
+**Pruebas:** esquema (importes válidos e inválidos), cálculo del subtotal, permisos (campo fuera de su alcance rechazado, contabilidad permitido, proveedor sigue siendo solo de `items.plan_cost`), typecheck, lint de `src`, tests de `web` y `db`, build; en `web-verificacion` editar con superusuario y contabilidad y ver el cambio en el PDF; luego restaurar los valores originales.
+
+---
+
+## Tarea propuesta: proveedor elegible por ítem en Requerimiento (parte R2, 2026-11-29)
+
+**Estado:** completado en local el 2026-11-29 (aprobado; el usuario pidió asegurar que el PDF muestre el proveedor asignado).
+
+**Resultado:** `SupplierSelect` en `components/operacion/inline.tsx`, usado por `EventMatrixTable`; la página carga los proveedores activos solo si el usuario tiene `items.plan_cost`. Tests (166, con el proveedor comprobado en los datos del PDF), typecheck, lint de `src` y build. En `web-verificacion`: el superusuario ve la lista en los 187 ítems de Quito; asignó «Audio Pro Guayaquil» al ítem 1.1, persistió, se vio en Planificación y en la columna Proveedor del PDF; luego se devolvió a «Sin proveedor» (queda la fila de `item_plans` sin proveedor y dos entradas en `audit_log`). Contabilidad lo ve como texto.
+
+**Objetivo:** en la matriz por evento de Requerimiento (Graduaciones UNEMI), la columna Proveedor pasa a ser una lista desplegable, como la de Responsable, con los proveedores **activos** registrados en Administración › Proveedores. Se guarda al elegir; «Sin proveedor» lo quita.
+
+**Cómo (sin cambios de base ni dependencias):**
+
+- Reutilizar la acción existente `updateItemPlan` (campo `supplierId`): ya valida en el servidor, usa control de versión (`item_plans.version`) y deja el cambio en `audit_log`. Es la misma que usa Planificación.
+- Nuevo componente `SupplierSelect` en `components/operacion/inline.tsx` (mismo estilo que `ResponsibleSelect`); `EventMatrixTable` lo usa en la columna Proveedor.
+- `requerimiento/page.tsx` carga `listSuppliers(db(), { onlyActive: true })` con el mismo rótulo que Planificación («· holding» para los del holding). Si el ítem tiene un proveedor ya desactivado, aparece como «(inactivo)» para no perderlo.
+- **Quién lo cambia:** las mismas reglas vigentes (permiso `items.plan_cost`): el superusuario en todos los ítems y el empleado de campo solo en los suyos. Contabilidad lo ve como texto. Si alguien lo cambia en Planificación a la vez, el control de versión rechaza el segundo cambio con un aviso.
+- El PDF no cambia (ya muestra el nombre del proveedor).
+
+**Pruebas:** typecheck, lint de `src`, tests y build; en `web-verificacion`, elegir y quitar un proveedor como superusuario (y ver el cambio en Planificación y en el PDF), y comprobar que contabilidad lo ve solo como texto. El cambio de prueba se deshace al terminar.
+
+---
+
+## Tarea propuesta: columnas de Requerimiento y descarga en PDF (parte R, 2026-11-29)
+
+**Estado:** completado en local el 2026-11-29 (aprobado por el usuario con R-D1 = pdfkit). Es el primero de varios cambios a la pantalla.
+
+### Resultado
+
+- Tabla de eventos con Ítem, Subproducto / requerimiento, Proveedor, Días, Cant., P. unit, Subtotal y Responsable; el pie muestra solo el subtotal (precios y subtotal para quien tiene `items.plan_cost` o `procurement.read`, `lib/matrix-pdf.ts`). Se borró `formatSigned` (sin otro uso); `PhotosLink` y `OperationalSelect` siguen en Ejecución.
+- «Descargar PDF» (solo en proyectos con eventos) → `GET /api/proyectos/[id]/matriz?evento=` (`authorize('matrix.read', { projectId })`, alcance con `loadMatrixView`). Generador `server/pdf/matrix-pdf.ts` (pdfkit 0.21, A4 horizontal, encabezado repetido, pie con página) y datos en `server/pdf/matrix-pdf-data.ts`. `next.config.ts`: `serverExternalPackages: ['pdfkit']`.
+- Dependencias nuevas: `pdfkit` y `@types/pdfkit` (dev) en `apps/web`.
+- Pruebas: 166 de `web` (6 nuevas del PDF), typecheck y build. Lint del código sin avisos; `pnpm lint` falla solo por `apps/web/.netlify/` (salida de una compilación de Netlify, ignorada por Git: conviene excluirla de ESLint o borrarla).
+- Verificado en `web-verificacion`: superusuario y contabilidad descargan el evento Quito completo (187 ítems, 18 páginas, ~0,5 s); un empleado de campo con ítems recibe solo los suyos («Ítems asignados a …»); uno sin ítems en el proyecto recibe 403.
+- Pendiente de comprobar en Netlify/Supabase (no publicado).
+
+### Objetivo
+
+1. En Operación › Requerimiento, la matriz de un proyecto con eventos muestra solo: **Ítem, Subproducto / requerimiento, Proveedor, Días, Cant., P. unit, Subtotal y Responsable**. Se quitan **Saldo, Estado operativo y Fotos** (siguen en Ejecución: checklist y página del ítem, sin cambios).
+2. Botón **«Descargar PDF»** en la tarjeta «Matriz de entregables» (reemplaza el botón deshabilitado «Exportar Excel»): un PDF con esas mismas columnas, agrupado por producto como en pantalla, con los ítems **que el usuario puede ver**: superusuario y contabilidad, todos; empleado de campo, solo los suyos (`tdr_item_assignments`). El proveedor no entra a esta pantalla.
+
+### Pasos
+
+- **R1 · Tabla:** `components/operacion/events.tsx` (`EventMatrixTable`): quitar Saldo, Estado operativo y Fotos, y las props `showBalance` y `canUpload`. En `requerimiento/page.tsx`, el pie deja de mostrar anticipos y saldo; queda el subtotal del evento. `PhotosLink`, `OperationalSelect` y `formatSigned` se conservan si otra pantalla los usa; si no, se borran.
+- **R2 · Datos del PDF:** reutilizar `loadMatrixView(projectId, user, evento)` (ya aplica el alcance del empleado de campo y la numeración común). El PDF nunca se arma en el navegador con datos que el usuario no ve: se genera en el servidor.
+- **R3 · Ruta:** `GET /api/proyectos/[id]/matriz.pdf?evento=…` → `authorize('matrix.read', { projectId })`; el alcance se aplica con `scopeOf(user)` igual que en pantalla. Precio unitario y subtotal solo si el rol los ve en pantalla (`items.plan_cost` o `procurement.read`). `Content-Disposition: attachment`, `Cache-Control: private, no-store`. Es una lectura: no escribe en `audit_log` (como «Ver PDF» del TDR). Entra en la prueba de cobertura de `authorize`.
+- **R4 · Generador:** `server/pdf/matrix-pdf.ts`: A4 horizontal, encabezado (proyecto, contratante, evento, fecha en `America/Guayaquil`, usuario y alcance: «Todos los ítems» / «Ítems asignados a …»), filas por producto, texto largo con salto de línea, saltos de página repitiendo el encabezado de columnas, número de página y pie con totales (ítems y subtotal). Formato de números `es-EC`. Datos de demostración rotulados como tales.
+- **R5 · Pruebas:** unitarias del generador (PDF válido, varias páginas, tildes y ñ) y de la ruta (superusuario completo, campo solo sus ítems, campo sin ítems → PDF vacío o 404 controlado, sin sesión → 401, otro proyecto → rechazo). Typecheck, lint, test y build; comprobación en `web-verificacion` con superusuario y con un empleado de campo.
+
+### Decisiones pendientes
+
+- **R-D1 · Librería del PDF.** Recomendado: **`pdfkit`** (MIT, JS puro, solo en el servidor, maneja fuentes estándar, saltos de línea y páginas). Alternativas: ampliar `lib/simple-pdf.ts` sin dependencia (hay que medir el ancho de Helvetica a mano y cortar páginas; más código propio que mantener) o una vista imprimible con «Guardar como PDF» del navegador (sin dependencia, pero no es una descarga directa y en el celular es incómodo). Es una dependencia nueva: requiere aprobación.
+  El usuario preguntó si la vista imprimible se puede guardar como PDF (respuesta del 2026-11-29: sí, con «Guardar como PDF» del diálogo de impresión en computadora y en Android, y con Compartir › Imprimir › Guardar en Archivos en iPhone). **Decidido (2026-11-29): pdfkit.**
+- **R-D2 · Qué eventos incluye el PDF.** **Decidido (2026-11-29): el evento que se está viendo.**
+- **R-D3 · Proyectos sin eventos.** **Decidido (2026-11-29):** los proyectos de prueba no se tienen en cuenta; el cambio y el PDF se enfocan en los proyectos con eventos (Graduaciones UNEMI). La tabla de los proyectos sin eventos no cambia y el botón no aparece en ellos.
+- **R-D4 · Descripción y observaciones en el PDF.** **Decidido (2026-11-29): igual que en pantalla** (debajo del subproducto, en texto pequeño).
+
+### Riesgos
+
+- Graduaciones UNEMI tiene 593 ítems: el PDF por evento ronda las 200 filas (decenas de páginas); generarlo en memoria es aceptable, pero se medirá el tiempo en local.
+- Netlify: la función debe responder dentro de su límite de tiempo; se comprobará con el evento más grande.
 
 ---
 

@@ -51,6 +51,17 @@ describe('cambio de un campo de la planificación', () => {
     }
   });
 
+  it('acepta precios unitarios de hasta cuatro decimales', () => {
+    expect(change('unitPrice', '15,50').data).toEqual({ itemId: ITEM, version: 3, field: 'unitPrice', value: '15.50' });
+    expect(change('unitPrice', '0,3333').data?.value).toBe('0.3333');
+    expect(change('unitPrice', '').data?.value).toBeNull();
+    for (const value of ['-1', '0,12345', 'abc']) {
+      const result = change('unitPrice', value);
+      expect(result.success, value).toBe(false);
+      if (!result.success) expect(firstIssue(result.error)).toMatch(/^Precio unitario/);
+    }
+  });
+
   it('valida proveedor y estado del contrato', () => {
     expect(change('supplierId', OTHER).data?.value).toBe(OTHER);
     expect(change('supplierId', '').data?.value).toBeNull();

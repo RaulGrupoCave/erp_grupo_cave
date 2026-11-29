@@ -5,7 +5,7 @@ import type { ActivityStatus, CheckResult, ContractStatus, MountStatus, Operatio
 import { useCan } from '@/components/access';
 import type { Permission } from '@/domain/access/permissions';
 import type { InlineResult } from '@/lib/action-state';
-import { formatAmount } from '@/lib/format';
+import { formatAmount, formatUnitPrice } from '@/lib/format';
 import { Pill } from '@/components/ui';
 import { ACTIVITY_STATUS, CHECK_RESULT, CONTRACT_STATUS, MOUNT_STATUS, OPERATIONAL_STATUS } from '@/lib/labels';
 import { assignResponsible, updateItemPlan } from '@/server/actions/planning';
@@ -100,6 +100,138 @@ export function ResponsibleSelect({
         ))}
       </select>
       <InlineError message={error?.message} />
+    </>
+  );
+}
+
+/**
+ * Proveedor de un ítem: lista de proveedores activos; se guarda al elegir con la misma acción
+ * que Planificación (control de versión e historial). Superusuario en todos los ítems y
+ * empleado de campo en los suyos (`items.plan_cost`); los demás lo ven como texto.
+ */
+export function SupplierSelect({
+  itemId,
+  itemLabel,
+  supplierId,
+  supplierName,
+  planVersion,
+  suppliers,
+}: {
+  itemId: string;
+  itemLabel: string;
+  supplierId: string | null;
+  supplierName: string | null;
+  planVersion: number | null;
+  suppliers: Option[];
+}) {
+  const { pending, error, save } = useInlineSave<'supplierId'>();
+  const [draft, setDraft] = useState('');
+  const canEdit = useCan('items.plan_cost');
+  if (!canEdit) return <span className={supplierName ? undefined : 'text-mut'}>{supplierName ?? '—'}</span>;
+  return (
+    <>
+      <select
+        className={SELECT_CLASS}
+        aria-label={`Proveedor del ítem ${itemLabel}`}
+        value={pending ? draft : (supplierId ?? '')}
+        disabled={pending}
+        onChange={(event) => {
+          const next = event.target.value;
+          setDraft(next);
+          save('supplierId', () =>
+            updateItemPlan({ itemId, version: planVersion === null ? '' : String(planVersion), field: 'supplierId', value: next }),
+          );
+        }}
+      >
+        <option value="">Sin proveedor</option>
+        {withCurrent(suppliers, supplierId, supplierName, 'inactivo').map((supplier) => (
+          <option key={supplier.id} value={supplier.id}>
+            {supplier.name}
+          </option>
+        ))}
+      </select>
+      <InlineError message={error?.message} />
+    </>
+  );
+}
+
+type PriceField = 'unitPrice' | 'plannedCost';
+
+/**
+ * Precio unitario y subtotal de un ítem en Requerimiento (PLAN.md, parte R3). Se guardan al
+ * salir del campo; cambiar el precio recalcula el subtotal en el servidor (P. unit × Cant. ×
+ * Días). Comparten guardado porque viven en el mismo registro y cada cambio sube su versión.
+ * Superusuario y contabilidad en todos los ítems, empleado de campo en los suyos.
+ */
+export function PriceCells({
+  itemId,
+  itemLabel,
+  unitPrice,
+  plannedCost,
+  planVersion,
+  currency,
+}: {
+  itemId: string;
+  itemLabel: string;
+  unitPrice: string | null;
+  plannedCost: string | null;
+  planVersion: number | null;
+  currency: string | null;
+}) {
+  const { pending, error, save, rejections } = useInlineSave<PriceField>();
+  const canEdit = useCan('items.plan_cost');
+  if (!canEdit) {
+    return (
+      <>
+        <td className="num whitespace-nowrap">{formatUnitPrice(unitPrice, currency)}</td>
+        <td className="num whitespace-nowrap">{formatAmount(plannedCost, currency)}</td>
+      </>
+    );
+  }
+  const saved: Record<PriceField, string> = {
+    unitPrice: unitPrice === null ? '' : formatUnitPrice(unitPrice, 'USD').slice(1),
+    plannedCost: amountText(plannedCost),
+  };
+  const symbol = currency === 'USD' || currency === null ? '$' : currency;
+  const input = (field: PriceField, label: string) => (
+    <td className="num whitespace-nowrap">
+      <span className="inline-flex items-center gap-1">
+        <span className="text-mut" aria-hidden>
+          {symbol}
+        </span>
+        <input
+          // La clave reinicia el campo cuando llega un valor distinto o se rechaza lo escrito.
+          key={`${saved[field]}:${rejections}`}
+          className="field w-24 !py-1.25 text-right tabular-nums disabled:opacity-60"
+          aria-label={`${label} del ítem ${itemLabel}`}
+          inputMode="decimal"
+          autoComplete="off"
+          defaultValue={saved[field]}
+          placeholder="—"
+          disabled={pending}
+          aria-invalid={error?.field === field ? true : undefined}
+          onBlur={(event) => {
+            const next = event.target.value.trim();
+            if (next === saved[field]) return;
+            const version = planVersion === null ? '' : String(planVersion);
+            save(field, () => updateItemPlan({ itemId, version, field, value: next }));
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') event.currentTarget.blur();
+            if (event.key === 'Escape') {
+              event.currentTarget.value = saved[field];
+              event.currentTarget.blur();
+            }
+          }}
+        />
+      </span>
+      <InlineError message={error?.field === field ? error.message : undefined} />
+    </td>
+  );
+  return (
+    <>
+      {input('unitPrice', 'Precio unitario')}
+      {input('plannedCost', 'Subtotal')}
     </>
   );
 }

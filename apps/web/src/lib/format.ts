@@ -40,6 +40,17 @@ export function formatAmount(amount: string | null, currency: string | null): st
   return `${symbol}${grouped}${cents}`;
 }
 
+/**
+ * Precio unitario (hasta 4 decimales guardados): sin ceros sobrantes, con al menos 2 decimales si
+ * tiene parte decimal. «15.5000» → «$15,50»; «0.3333» → «$0,3333»; «200.0000» → «$200».
+ */
+export function formatUnitPrice(amount: string | null, currency: string | null): string {
+  if (amount === null) return '—';
+  const [int = '0', frac = ''] = amount.split('.');
+  const trimmed = frac.replace(/0+$/, '');
+  return formatAmount(trimmed ? `${int}.${trimmed.padEnd(2, '0')}` : int, currency);
+}
+
 /** Día y mes de una fecha operativa: «14 nov». */
 export function formatDayMonth(value: string | null): string {
   return formatDate(value).replace(/\s+(de\s+)?\d{4}$/, '');

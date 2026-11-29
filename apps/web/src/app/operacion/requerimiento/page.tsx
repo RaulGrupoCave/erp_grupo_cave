@@ -8,6 +8,7 @@ import {
   listDraftItems,
   listQuoteLines,
   listQuoteRequests,
+  listSuppliers,
   listWorkers,
   EXCEL_PROVIDER,
   MANUAL_PROVIDER,
@@ -15,7 +16,8 @@ import {
 } from '@erp/db';
 import { ProjectValueForm } from '@/components/forms/ProjectValueForm';
 import { BulkAssign } from '@/components/operacion/bulk-assign';
-import { EventMatrixTable, EventTabs, formatSigned, groupByProduct } from '@/components/operacion/events';
+import { EventMatrixTable, EventTabs, groupByProduct } from '@/components/operacion/events';
+import { canSeeItemCosts, matrixPdfHref } from '@/lib/matrix-pdf';
 import { AutoRefresh } from '@/components/requerimiento/AutoRefresh';
 import { DeleteDocumentButton } from '@/components/requerimiento/DeleteDocumentButton';
 import { EXTRACTION_STATUS, ExtractionPanel } from '@/components/requerimiento/ExtractionPanel';
@@ -177,6 +179,15 @@ export default async function RequerimientoPage({ searchParams }: { searchParams
   const byEvent = confirmed !== null && confirmed.events.length > 0;
   const fromExcel = confirmed?.matrix.provider === EXCEL_PROVIDER;
   const workerOptions = workers.map((worker) => ({ id: worker.id, name: worker.fullName }));
+  const showCosts = canSeeItemCosts(user.role);
+  // Proveedor por ítem (PLAN.md, parte R2): mismos proveedores activos y rótulo que Planificación.
+  const supplierOptions =
+    byEvent && can(user.role, 'items.plan_cost')
+      ? (await listSuppliers(db(), { onlyActive: true })).map((supplier) => ({
+          id: supplier.id,
+          name: supplier.kind === 'holding' ? `${supplier.name} · holding` : supplier.name,
+        }))
+      : [];
   const matrixKind = demo
     ? 'datos de demostración'
     : fromExcel
@@ -361,9 +372,21 @@ export default async function RequerimientoPage({ searchParams }: { searchParams
           </>
         }
         actions={
-          <button type="button" className="btn" disabled title="Disponible en una etapa posterior">
-            Exportar Excel
-          </button>
+          byEvent && confirmed?.event ? (
+            // Descarga directa (no es navegación de la app): el servidor arma el PDF con los ítems que el usuario ve.
+            <a
+              href={matrixPdfHref(project.id, confirmed.event.id)}
+              className="btn"
+              download
+              title={confirmed.scoped ? 'PDF con tus ítems de este evento' : 'PDF con todos los ítems de este evento'}
+            >
+              Descargar PDF
+            </a>
+          ) : (
+            <button type="button" className="btn" disabled title="Disponible en una etapa posterior">
+              Exportar Excel
+            </button>
+          )
         }
       >
         {mode === 'draft' && draft && editor && canEditMatrix ? (
@@ -390,9 +413,8 @@ export default async function RequerimientoPage({ searchParams }: { searchParams
               items={confirmed.items}
               currency={project.currency}
               workers={workerOptions}
-              showCosts={can(user.role, 'items.plan_cost') || can(user.role, 'procurement.read')}
-              showBalance={can(user.role, 'procurement.read')}
-              canUpload={can(user.role, 'evidence.upload')}
+              suppliers={supplierOptions}
+              showCosts={showCosts}
             />
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line bg-bg px-4 py-2.5 text-[0.71875rem] text-mut">
               <span>
@@ -400,11 +422,9 @@ export default async function RequerimientoPage({ searchParams }: { searchParams
                 {!confirmed.scoped ? ` · ${unassigned} sin responsable` : ''} ·{' '}
                 <b className="font-semibold text-ok">{matrixKind}</b>
               </span>
-              {can(user.role, 'procurement.read') ? (
+              {showCosts ? (
                 <span className="ml-auto tabular-nums">
-                  Subtotal {formatAmount(confirmed.totals.plannedCost, project.currency)} · anticipos{' '}
-                  {formatAmount(confirmed.totals.advancesAmount, project.currency)} · saldo{' '}
-                  <b className="font-semibold text-ink">{formatSigned(confirmed.totals.costBalance, project.currency)}</b>
+                  Subtotal <b className="font-semibold text-ink">{formatAmount(confirmed.totals.plannedCost, project.currency)}</b>
                 </span>
               ) : null}
             </div>

@@ -39,8 +39,9 @@ export async function assignResponsible(input: unknown): Promise<InlineResult> {
 }
 
 /**
- * Guarda un campo de la planificación de un ítem. Proveedor y costo: superusuario o el
- * empleado de campo responsable del ítem (U-D3). Contrato: solo el superusuario.
+ * Guarda un campo de la planificación de un ítem. Proveedor, precio unitario y subtotal (costo):
+ * superusuario, contabilidad o el empleado de campo responsable del ítem (U-D3, R3). Cambiar el
+ * precio unitario recalcula el subtotal en la misma operación. Contrato: solo el superusuario.
  */
 export async function updateItemPlan(input: unknown): Promise<InlineResult> {
   const parsed = planChangeSchema.safeParse(input);

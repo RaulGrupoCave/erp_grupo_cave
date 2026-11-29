@@ -24,9 +24,10 @@ describe('permisos por rol', () => {
     }
   });
 
-  it('contabilidad solo lee, más el permiso reservado de aprobar costos', () => {
-    const writes = PERMISSIONS.filter((p) => /\.(write|manage|assign|update|plan_cost|plan_contract|upload|delete_own|delete_any)$/.test(p));
+  it('contabilidad lee todo y solo cambia proveedor, precio y subtotal de los ítems', () => {
+    const writes = PERMISSIONS.filter((p) => /\.(write|manage|assign|update|plan_contract|upload|delete_own|delete_any|edit)$/.test(p));
     for (const permission of writes) expect(can('accounting', permission)).toBe(false);
+    expect(can('accounting', 'items.plan_cost')).toBe(true);
     expect(can('accounting', 'procurement.read')).toBe(true);
     expect(can('accounting', 'costs.approve')).toBe(true);
   });

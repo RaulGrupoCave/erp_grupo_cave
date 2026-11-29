@@ -64,7 +64,7 @@ async function failure(work: () => Promise<unknown>): Promise<unknown> {
   return undefined;
 }
 
-async function seed(): Promise<{ projectId: string; extractionId: string; itemId: string }> {
+async function seed(quantities: { cant: string; dias: string } | null = null): Promise<{ projectId: string; extractionId: string; itemId: string }> {
   const clientId = await id(`INSERT INTO clients (name) VALUES ('Contratante sintético') RETURNING id`);
   const projectId = await id(`INSERT INTO projects (client_id, name) VALUES ($1, 'Proyecto sintético') RETURNING id`, [clientId]);
   const documentId = await id(
@@ -78,9 +78,9 @@ async function seed(): Promise<{ projectId: string; extractionId: string; itemId
     [documentId, randomUUID()],
   );
   const itemId = await id(
-    `INSERT INTO tdr_items (extraction_id, item_number, rubro, producto, descripcion, source)
-     VALUES ($1, 1, 'Rubro', 'Producto', 'Descripción', 'manual') RETURNING id`,
-    [extractionId],
+    `INSERT INTO tdr_items (extraction_id, item_number, rubro, producto, descripcion, source, cant, dias)
+     VALUES ($1, 1, 'Rubro', 'Producto', 'Descripción', 'manual', $2, $3) RETURNING id`,
+    [extractionId, quantities?.cant ?? null, quantities?.dias ?? null],
   );
   await client.query(`UPDATE tdr_extractions SET status = 'confirmed', confirmed_at = now() WHERE id = $1`, [extractionId]);
   return { projectId, extractionId, itemId };
@@ -150,6 +150,32 @@ describe('planificación de un ítem', () => {
     await saveItemPlan(client, itemId, 2, { contractStatus: 'signed' });
     await saveItemPlan(client, itemId, 3, { plannedCost: null, supplierId: null });
     expect(await plan()).toEqual([null, null, null, 'signed', 4]);
+  });
+
+  it('guarda el precio unitario y recalcula el subtotal con cantidad y días', async () => {
+    const { extractionId, itemId } = await seed({ cant: '2', dias: '3' });
+    const plan = async () => {
+      const item = (await listMatrixItems(client, extractionId))[0]!;
+      return [item.unitPrice, item.plannedCost, item.planVersion];
+    };
+    await saveItemPlan(client, itemId, null, { unitPrice: '15.5' });
+    expect(await plan()).toEqual(['15.5000', '93.00', 1]);
+    await saveItemPlan(client, itemId, 1, { unitPrice: '0.3333' });
+    expect(await plan()).toEqual(['0.3333', '2.00', 2]);
+    // El subtotal escrito a mano no toca el precio unitario.
+    await saveItemPlan(client, itemId, 2, { plannedCost: '50' });
+    expect(await plan()).toEqual(['0.3333', '50.00', 3]);
+    // Quitar el precio no borra el subtotal.
+    await saveItemPlan(client, itemId, 3, { unitPrice: null });
+    expect(await plan()).toEqual([null, '50.00', 4]);
+  });
+
+  it('sin cantidad o días, el precio unitario no cambia el subtotal', async () => {
+    const { extractionId, itemId } = await seed();
+    await saveItemPlan(client, itemId, null, { plannedCost: '40' });
+    await saveItemPlan(client, itemId, 1, { unitPrice: '10' });
+    const item = (await listMatrixItems(client, extractionId))[0]!;
+    expect([item.unitPrice, item.plannedCost]).toEqual(['10.0000', '40.00']);
   });
 
   it('rechaza una versión antigua, un plan duplicado y valores no válidos', async () => {

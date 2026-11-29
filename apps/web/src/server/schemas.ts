@@ -158,11 +158,11 @@ export const workerFormSchema = z.object({
 });
 
 /** Importe opcional con dos decimales como máximo, en texto decimal exacto (o null). */
-const optionalAmount = (label: string) =>
+const optionalAmount = (label: string, decimals: 2 | 4 = 2) =>
   field()
     .transform(parseDecimal)
     .refine((v) => v !== undefined, `${label}: escribe un número, por ejemplo 8.400,50.`)
-    .refine((v) => v == null || !/\.\d{3,}$/.test(v), `${label}: máximo dos decimales.`)
+    .refine((v) => v == null || !new RegExp(`\\.\\d{${decimals + 1},}$`).test(v), `${label}: máximo ${decimals === 2 ? 'dos' : 'cuatro'} decimales.`)
     .refine((v) => v == null || v.split('.')[0]!.length <= 12, `${label} demasiado grande.`)
     .transform((v) => v ?? null);
 
@@ -228,6 +228,8 @@ const planTarget = {
 export const planChangeSchema = z.discriminatedUnion('field', [
   z.object({ ...planTarget, field: z.literal('supplierId'), value: optionalId('Proveedor') }),
   z.object({ ...planTarget, field: z.literal('plannedCost'), value: optionalAmount('Costo') }),
+  // Precio unitario (PLAN.md, parte R3): hasta 4 decimales, como la columna item_plans.unit_price.
+  z.object({ ...planTarget, field: z.literal('unitPrice'), value: optionalAmount('Precio unitario', 4) }),
   z.object({ ...planTarget, field: z.literal('contractStatus'), value: z.enum(CONTRACT_STATUSES, 'Estado de contrato no válido.') }),
 ]);
 

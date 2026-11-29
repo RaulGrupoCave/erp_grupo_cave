@@ -1,10 +1,9 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { ProjectEvent } from '@erp/db';
-import { formatAmount, formatQuantity } from '@/lib/format';
-import { sumAmounts } from '@/lib/money';
+import { formatQuantity } from '@/lib/format';
 import type { MatrixRow } from '@/server/matrix';
-import { OperationalSelect, ResponsibleSelect, type Option } from './inline';
+import { PriceCells, ResponsibleSelect, SupplierSelect, type Option } from './inline';
 
 /** Dirección de una pantalla conservando el evento que se está viendo. */
 export function eventHref(basePath: string, eventId: string | null | undefined, params: Record<string, string | undefined> = {}): string {
@@ -131,29 +130,28 @@ export function PhotosLink({ item, canUpload, large = false }: { item: MatrixRow
 }
 
 /**
- * Matriz de un evento con todas las columnas de la matriz de costos: producto con su
- * descripción, subproducto o requerimiento, proveedor, días, cantidad, precio unitario,
- * subtotal, saldo, estado operativo, fotografías y responsable.
+ * Matriz de un evento en Requerimiento: subproducto o requerimiento (con su descripción y
+ * observaciones), proveedor, días, cantidad, precio unitario, subtotal y responsable. El estado
+ * operativo y las fotografías se ven en Ejecución. Las mismas columnas salen en el PDF
+ * (`server/pdf/matrix-pdf.ts`).
  */
 export function EventMatrixTable({
   items,
   currency,
   workers,
+  suppliers,
   showCosts,
-  showBalance,
-  canUpload,
 }: {
   items: readonly MatrixRow[];
   currency: string | null;
   workers: Option[];
+  /** Proveedores activos para la lista de la columna Proveedor. */
+  suppliers: Option[];
   /** Precio unitario y subtotal. */
   showCosts: boolean;
-  /** Saldo (subtotal menos anticipos): dato de pagos. */
-  showBalance: boolean;
-  canUpload: boolean;
 }) {
   const groups = groupByProduct(items);
-  const columns = 8 + (showCosts ? 2 : 0) + (showBalance ? 1 : 0);
+  const columns = 6 + (showCosts ? 2 : 0);
   return (
     <div className="overflow-x-auto">
       <table className="tbl">
@@ -178,23 +176,13 @@ export function EventMatrixTable({
                 </th>
               </>
             ) : null}
-            {showBalance ? (
-              <th scope="col" className="num">
-                Saldo
-              </th>
-            ) : null}
-            <th scope="col">Estado operativo</th>
-            <th scope="col">Fotos</th>
             <th scope="col">Responsable</th>
           </tr>
         </thead>
         <tbody>
           {groups.map((group) => (
             <ProductRows key={group.key} group={group} columns={columns}>
-              {group.items.map((item) => {
-                const status = item.operationalStatus ?? 'pending';
-                const negative = item.costBalance?.startsWith('-') ?? false;
-                return (
+              {group.items.map((item) => (
                   <tr key={item.id} className="align-top">
                     <td>
                       <b className="font-semibold tabular-nums">{item.code}</b>
@@ -205,35 +193,33 @@ export function EventMatrixTable({
                       {item.descripcion ? <p className="mt-1 text-[0.71875rem] leading-[1.5] text-ink2">{item.descripcion}</p> : null}
                       {item.observacion ? <p className="mt-1 text-[0.6875rem] leading-[1.5] whitespace-pre-line text-mut">{item.observacion}</p> : null}
                     </td>
-                    <td>{item.supplierName ?? <span className="text-mut">—</span>}</td>
+                    <td className="whitespace-nowrap">
+                    <SupplierSelect
+                      itemId={item.id}
+                      itemLabel={item.code}
+                      supplierId={item.supplierId}
+                      supplierName={item.supplierName}
+                      planVersion={item.planVersion}
+                      suppliers={suppliers}
+                    />
+                  </td>
                     <td className="num">{formatQuantity(item.dias)}</td>
                     <td className="num">{formatQuantity(item.cant)}</td>
                     {showCosts ? (
-                      <>
-                        <td className="num whitespace-nowrap">{formatAmount(item.unitPrice, currency)}</td>
-                        <td className="num whitespace-nowrap">{formatAmount(item.plannedCost, currency)}</td>
-                      </>
+                      <PriceCells
+                        itemId={item.id}
+                        itemLabel={item.code}
+                        unitPrice={item.unitPrice}
+                        plannedCost={item.plannedCost}
+                        planVersion={item.planVersion}
+                        currency={currency}
+                      />
                     ) : null}
-                    {showBalance ? (
-                      <td className={`num whitespace-nowrap ${negative ? 'font-semibold text-ba' : ''}`}>
-                        {formatSigned(item.costBalance, currency)}
-                        {item.advance1 !== null && (item.advance1 !== '0.00' || item.advance2 !== '0.00') ? (
-                          <small>anticipos {formatAmount(sumAmounts([item.advance1, item.advance2]), currency)}</small>
-                        ) : null}
-                      </td>
-                    ) : null}
-                    <td className="whitespace-nowrap">
-                      <OperationalSelect itemId={item.id} itemLabel={item.code} status={status} version={item.executionVersion} />
-                    </td>
-                    <td>
-                      <PhotosLink item={item} canUpload={canUpload} />
-                    </td>
                     <td className="whitespace-nowrap">
                       <ResponsibleSelect itemId={item.id} itemLabel={item.code} workerId={item.workerId} workerName={item.workerName} workers={workers} />
                     </td>
                   </tr>
-                );
-              })}
+              ))}
             </ProductRows>
           ))}
         </tbody>
@@ -253,10 +239,4 @@ function ProductRows({ group, columns, children }: { group: ProductGroup; column
       {children}
     </>
   );
-}
-
-/** Importe que puede ser negativo (saldo con anticipos mayores que el subtotal). */
-export function formatSigned(value: string | null, currency: string | null): string {
-  if (value === null) return '—';
-  return value.startsWith('-') ? `−${formatAmount(value.slice(1), currency)}` : formatAmount(value, currency);
 }

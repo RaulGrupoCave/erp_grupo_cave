@@ -49,30 +49,53 @@ export interface ItemPlanInput {
   supplierId: string | null;
   /** Texto decimal exacto, o null si no hay costo asignado. */
   plannedCost: string | null;
+  /** Precio unitario (texto decimal exacto), o null si no hay. */
+  unitPrice: string | null;
   contractStatus: ContractStatus;
 }
 
 const PLAN_COLUMNS: Readonly<Record<keyof ItemPlanInput, string>> = {
   supplierId: 'supplier_id',
   plannedCost: 'planned_cost',
+  unitPrice: 'unit_price',
   contractStatus: 'contract_status',
 };
 
 /**
+ * Subtotal de un ítem para un precio unitario: P. unit × Cant. × Días, en decimal exacto y
+ * redondeado a centavos (PLAN.md, parte R3). null si falta la cantidad o los días del ítem.
+ */
+export async function subtotalForUnitPrice(db: Queryable, itemId: string, unitPrice: string): Promise<string | null> {
+  const { rows } = await db.query<{ subtotal: string | null }>(
+    `SELECT round($2::numeric * cant * dias, 2)::text AS subtotal FROM tdr_items WHERE id = $1`,
+    [itemId, unitPrice],
+  );
+  return rows[0]?.subtotal ?? null;
+}
+
+/**
  * Guarda los campos indicados de la planificación de un ítem. `expectedVersion` es la versión
  * leída, o null si el ítem todavía no tenía planificación (se crea).
+ *
+ * Al cambiar el precio unitario (sin un subtotal explícito en el mismo cambio), el subtotal se
+ * recalcula como P. unit × Cant. × Días si el ítem tiene cantidad y días; si no, no se toca.
  */
 export async function saveItemPlan(
   db: Queryable,
   itemId: string,
   expectedVersion: number | null,
-  patch: Partial<ItemPlanInput>,
+  input: Partial<ItemPlanInput>,
 ): Promise<void> {
+  const patch = { ...input };
+  if (patch.unitPrice != null && !Object.hasOwn(patch, 'plannedCost')) {
+    const subtotal = await subtotalForUnitPrice(db, itemId, patch.unitPrice);
+    if (subtotal !== null) patch.plannedCost = subtotal;
+  }
   if (expectedVersion === null) {
     try {
       await db.query(
-        `INSERT INTO item_plans (tdr_item_id, supplier_id, planned_cost, contract_status) VALUES ($1, $2, $3, $4)`,
-        [itemId, patch.supplierId ?? null, patch.plannedCost ?? null, patch.contractStatus ?? 'pending'],
+        `INSERT INTO item_plans (tdr_item_id, supplier_id, planned_cost, unit_price, contract_status) VALUES ($1, $2, $3, $4, $5)`,
+        [itemId, patch.supplierId ?? null, patch.plannedCost ?? null, patch.unitPrice ?? null, patch.contractStatus ?? 'pending'],
       );
     } catch (error) {
       if (getPgErrorCode(error) === PgErrorCode.uniqueViolation) throw new VersionConflictError('item_plans', itemId);

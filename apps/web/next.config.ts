@@ -23,6 +23,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Paquete del workspace que exporta TypeScript.
   transpilePackages: ['@erp/db'],
+  // pdfkit carga sus fuentes estándar desde su propia carpeta: no se empaqueta (PLAN.md, parte R).
+  serverExternalPackages: ['pdfkit'],
   // Trabajadores y Proveedores pasaron de Operación a Administración (PLAN.md, parte A).
   async redirects() {
     return ['trabajadores', 'proveedores'].map((catalog) => ({

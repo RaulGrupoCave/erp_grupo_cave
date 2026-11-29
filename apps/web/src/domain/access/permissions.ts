@@ -23,7 +23,10 @@ export const PERMISSIONS = [
   'matrix.edit',
   /** Asignar o cambiar el responsable de un ítem. */
   'items.assign',
-  /** Proveedor adjudicado y costo del ítem en Planificación (campo: solo sus ítems). */
+  /**
+   * Proveedor adjudicado, precio unitario y subtotal (costo) del ítem, en Planificación y en
+   * Requerimiento (campo: solo sus ítems; contabilidad: todos, PLAN.md parte R3).
+   */
   'items.plan_cost',
   /** Estado del contrato del ítem. */
   'items.plan_contract',
@@ -90,6 +93,8 @@ const ROLE_PERMISSIONS: Readonly<Record<UserRole, ReadonlySet<Permission>>> = {
     'matrix.read',
     'schedule.read',
     'procurement.read',
+    // Decisión del usuario (2026-11-29, parte R3): contabilidad cambia proveedor, precio unitario y subtotal.
+    'items.plan_cost',
     'quotes.read',
     'evidence.read',
     'catalogs.read',
@@ -116,7 +121,8 @@ export const ROLE_DESCRIPTIONS: Readonly<Record<UserRole, string>> = {
   admin: 'Ve y cambia todo el sistema, y gestiona los usuarios.',
   field:
     'Ve solo los ítems donde es responsable; cambia su proveedor y costo, el estado de montaje y las fotografías de sus ítems, y marca si cumplen los controles previos que tiene a cargo.',
-  accounting: 'Ve todos los proyectos, órdenes y pagos sin cambiarlos. Aprobará costos cuando exista su módulo.',
+  accounting:
+    'Ve todos los proyectos, órdenes y pagos sin cambiarlos, salvo el proveedor, el precio unitario y el subtotal de cada ítem. Aprobará costos cuando exista su módulo.',
   supplier: 'Responderá sus cotizaciones cuando exista el portal del proveedor. Hoy no ve otros datos.',
 };
 
