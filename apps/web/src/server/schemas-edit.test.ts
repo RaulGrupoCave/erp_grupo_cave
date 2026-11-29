@@ -3,10 +3,9 @@ import {
   activityChangeSchema,
   checkChangeSchema,
   firstIssue,
-  itemOrderChangeSchema,
   mountChangeSchema,
   orderFormSchema,
-  orderLineChangeSchema,
+  parseLineCosts,
   parsePaymentAllocations,
   paymentFormSchema,
   planChangeSchema,
@@ -114,22 +113,22 @@ describe('órdenes y pagos', () => {
     expect(orderFormSchema.safeParse({ projectId: 'x', code: 'OC-1' }).success).toBe(false);
   });
 
-  it('orden de un ítem: vacío es «sin orden» y la versión vacía es «sin línea»', () => {
-    expect(itemOrderChangeSchema.parse({ itemId: ITEM, version: '', orderId: OTHER })).toEqual({ itemId: ITEM, version: null, orderId: OTHER });
-    expect(itemOrderChangeSchema.parse({ itemId: ITEM, version: '2', orderId: '' })).toEqual({ itemId: ITEM, version: 2, orderId: null });
-    expect(itemOrderChangeSchema.safeParse({ itemId: ITEM, version: '2', orderId: 'x' }).success).toBe(false);
-  });
-
-  it('línea de orden: importes obligatorios, exactos y no negativos', () => {
-    const change = (field: string, value: string) => orderLineChangeSchema.safeParse({ itemId: ITEM, version: '1', field, value });
-    expect(change('amount', '8.400,50').data?.value).toBe('8400.50');
-    expect(change('amount', '0').data?.value).toBe('0');
-    expect(change('paymentWorkerId', '').data?.value).toBeNull();
-    // Lo pagado ya no es un campo editable: se calcula a partir de los pagos.
-    for (const [field, value] of [['amount', ''], ['amount', '-1'], ['amount', '1,234'], ['amount', 'abc'], ['paidAmount', '10'], ['order', OTHER]]) {
-      expect(change(field!, value!).success, `${field}=${value}`).toBe(false);
+  it('costo en la orden desde el pago: exacto, obligatorio en los ítems con reparto (AB1)', () => {
+    const paid = new Set([ITEM]);
+    expect(parseLineCosts({ [`costo:${ITEM}`]: '8.400,50', [`costo:${OTHER}`]: '0' }, paid)).toEqual({
+      lineCosts: [
+        { itemId: ITEM, amount: '8400.50' },
+        { itemId: OTHER, amount: '0' },
+      ],
+      fieldErrors: {},
+    });
+    // Vacío sin reparto: sin cambio. Vacío con reparto: error.
+    expect(parseLineCosts({ [`costo:${OTHER}`]: '' }, paid)).toEqual({ lineCosts: [], fieldErrors: {} });
+    expect(parseLineCosts({ [`costo:${ITEM}`]: '' }, paid).fieldErrors[`costo:${ITEM}`]).toBeDefined();
+    for (const value of ['-1', '1,234', 'abc']) {
+      expect(parseLineCosts({ [`costo:${ITEM}`]: value }, paid).fieldErrors[`costo:${ITEM}`], value).toBeDefined();
     }
-    expect(orderLineChangeSchema.safeParse({ itemId: ITEM, version: '', field: 'amount', value: '1' }).success).toBe(false);
+    expect(parseLineCosts({ 'costo:x': '1' }, paid).fieldErrors['costo:x']).toEqual(['Ítem no válido.']);
   });
 
   it('pago: valida fecha, monto mayor que cero y listas', () => {

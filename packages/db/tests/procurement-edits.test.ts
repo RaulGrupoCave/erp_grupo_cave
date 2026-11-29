@@ -8,6 +8,11 @@ import {
   allocateExistingPayment,
   BusinessRuleError,
   createEvidence,
+  createPaymentReceipt,
+  deletePaymentReceipt,
+  findPaymentReceiptByHash,
+  getPaymentReceiptFile,
+  listProjectPaymentReceipts,
   deleteEvidence,
   findEvidenceByHash,
   getEvidenceFile,
@@ -171,11 +176,11 @@ describe('órdenes de compra', () => {
     }
     expect(await failure(() => setItemOrder(client, a.items[0], 2, null))).toBeInstanceOf(VersionConflictError);
 
-    // Quitado el reparto del pago, el ítem vuelve a poder moverse y quitarse.
+    // Quitado el reparto del pago, el ítem sin pagos sale de la orden (parte AB1) y puede ir a otra.
     await updatePayment(client, paymentId, 1, input(order, { amount: '40' }));
-    await setItemOrder(client, a.items[0], 4, other);
-    await setItemOrder(client, a.items[0], 5, null);
     expect(await line(a.extractionId)).toEqual([null, null, null, null, 'no_order', null]);
+    await setItemOrder(client, a.items[0], null, other);
+    expect((await line(a.extractionId))[0]).toBe('OC-002');
   });
 
   it('edita monto y responsable de pago sin bajar el costo por debajo de lo pagado', async () => {
@@ -304,8 +309,9 @@ describe('pagos y su reparto', () => {
       1,
       input(order, { amount: '60', method: 'cash', support: 'none', concept: 'Flete', allocations: [{ itemId: items[1], amount: '50' }] }),
     );
+    // Parte AB1: el ítem que se queda sin pagos sale de la orden (la matriz solo refleja los pagos).
     expect(await paid(extractionId)).toEqual([
-      ['0.00', '100.00', 'unpaid'],
+      [null, null, 'no_order'],
       ['50.00', '0.00', 'paid'],
     ]);
     expect(
@@ -318,8 +324,8 @@ describe('pagos y su reparto', () => {
     expect(await getPayment(client, paymentId)).toBeNull();
     expect(await listPayments(client, projectId)).toEqual([]);
     expect(await paid(extractionId)).toEqual([
-      ['0.00', '100.00', 'unpaid'],
-      ['0.00', '50.00', 'unpaid'],
+      [null, null, 'no_order'],
+      [null, null, 'no_order'],
     ]);
     expect(await getMatrixTotals(client, extractionId)).toMatchObject({ paidAmount: '0.00', paymentsAmount: '0.00', unallocatedPayments: '0.00' });
   });
@@ -422,5 +428,123 @@ describe('pagos y su reparto', () => {
       'payment_has_allocations',
       null,
     ]);
+  });
+});
+
+describe('pago que elige la orden y el ítem (parte AB1)', () => {
+  it('agrega a la orden el ítem que paga, con el costo escrito, y admite anticipos', async () => {
+    const { projectId, extractionId, items } = await seed();
+    const order = await createPurchaseOrder(client, projectId, 'OC-001');
+    // Anticipo: 40 de un costo de 100.
+    const first = await createPayment(
+      client,
+      input(order, { amount: '40', allocations: [{ itemId: items[0], amount: '40' }], lineCosts: [{ itemId: items[0], amount: '100' }] }),
+    );
+    expect(await line(extractionId)).toEqual(['OC-001', '100.00', '40.00', '60.00', 'partial', 2]);
+    // Un ítem sin orden y sin reparto no entra a la orden (la matriz refleja solo lo pagado).
+    await createPayment(client, input(order, { amount: '10', lineCosts: [{ itemId: items[1], amount: '30' }] }));
+    expect(await line(extractionId, 1)).toEqual([null, null, null, null, 'no_order', null]);
+    // Saldo: el mismo ítem, subiendo su costo en el registro del pago.
+    await createPayment(
+      client,
+      input(order, { amount: '80', allocations: [{ itemId: items[0], amount: '80' }], lineCosts: [{ itemId: items[0], amount: '120' }] }),
+    );
+    expect((await line(extractionId)).slice(0, 5)).toEqual(['OC-001', '120.00', '120.00', '0.00', 'paid']);
+    // Al editar un pago, su propia parte no cuenta para el mínimo del costo.
+    await updatePayment(
+      client,
+      first,
+      1,
+      input(order, { amount: '40', allocations: [{ itemId: items[0], amount: '20' }], lineCosts: [{ itemId: items[0], amount: '100' }] }),
+    );
+    expect((await line(extractionId)).slice(0, 4)).toEqual(['OC-001', '100.00', '100.00', '0.00']);
+  });
+
+  it('rechaza un costo por debajo de lo pagado, un ítem de otra orden y uno de otro proyecto', async () => {
+    const a = await seed();
+    const b = await seed('b');
+    const order = await createPurchaseOrder(client, a.projectId, 'OC-001');
+    const other = await createPurchaseOrder(client, a.projectId, 'OC-002');
+    await createPayment(
+      client,
+      input(order, { amount: '50', allocations: [{ itemId: a.items[0], amount: '50' }], lineCosts: [{ itemId: a.items[0], amount: '100' }] }),
+    );
+    expect(await rule(() => createPayment(client, input(order, { amount: '1', lineCosts: [{ itemId: a.items[0], amount: '49.99' }] })))).toEqual([
+      'paid_exceeds_amount',
+      a.items[0],
+    ]);
+    expect(
+      await rule(() =>
+        createPayment(client, input(other, { amount: '1', allocations: [{ itemId: a.items[0], amount: '1' }], lineCosts: [{ itemId: a.items[0], amount: '100' }] })),
+      ),
+    ).toEqual(['allocation_other_order', a.items[0]]);
+    const foreign = await failure(() =>
+      createPayment(client, input(order, { amount: '1', allocations: [{ itemId: b.items[0], amount: '1' }], lineCosts: [{ itemId: b.items[0], amount: '5' }] })),
+    );
+    expect(getPgErrorCode(foreign)).toBe(PgErrorCode.checkViolation);
+    expect(await line(a.extractionId)).toEqual(['OC-001', '100.00', '50.00', '50.00', 'partial', 2]);
+  });
+});
+
+describe('comprobantes de pago por ítem (parte AB1)', () => {
+  const receipt = (itemId: string, char: string, overrides: Record<string, unknown> = {}) => ({
+    itemId,
+    storageProvider: 'local' as const,
+    storageKey: `evidencias/comprobantes/p/${itemId}/${char}.jpg`,
+    originalFilename: `comprobante-${char}.jpg`,
+    mimeType: 'image/jpeg' as const,
+    sizeBytes: 1024,
+    sha256: char.repeat(64),
+    uploadedBy: null,
+    ...overrides,
+  });
+
+  it('registra, lista por proyecto, encuentra duplicados y elimina, sin tocar las evidencias', async () => {
+    const { projectId, extractionId, items } = await seed();
+    const other = await seed('b');
+    const first = await createPaymentReceipt(client, receipt(items[0], 'a'));
+    await createPaymentReceipt(client, receipt(items[0], 'b'));
+    await createPaymentReceipt(client, receipt(other.items[0], 'a'));
+
+    const list = await listProjectPaymentReceipts(client, projectId);
+    expect(list.map((r) => [r.itemId, r.originalFilename]).sort()).toEqual([
+      [items[0], 'comprobante-a.jpg'],
+      [items[0], 'comprobante-b.jpg'],
+    ]);
+    expect(list[0]).not.toHaveProperty('storageKey');
+    expect(await findPaymentReceiptByHash(client, items[0], 'a'.repeat(64))).toEqual({ id: first, originalFilename: 'comprobante-a.jpg' });
+    expect(await getPaymentReceiptFile(client, first)).toMatchObject({ itemId: items[0], storageKey: `evidencias/comprobantes/p/${items[0]}/a.jpg` });
+    // Un comprobante no es una fotografía de cumplimiento.
+    expect((await listMatrixItems(client, extractionId)).map((i) => i.evidenceCount)).toEqual([0, 0]);
+    expect(getPgErrorCode(await failure(() => createPaymentReceipt(client, receipt(items[0], 'a', { storageKey: 'evidencias/comprobantes/x.jpg' }))))).toBe(
+      PgErrorCode.uniqueViolation,
+    );
+    expect(getPgErrorCode(await failure(() => createPaymentReceipt(client, receipt(items[0], 'c', { mimeType: 'application/pdf' }))))).toBe(
+      PgErrorCode.checkViolation,
+    );
+
+    expect(await deletePaymentReceipt(client, first)).toEqual({ storageProvider: 'local', storageKey: `evidencias/comprobantes/p/${items[0]}/a.jpg` });
+    expect(await deletePaymentReceipt(client, first)).toBeNull();
+  });
+
+  it('solo admite comprobantes en ítems de una matriz confirmada', async () => {
+    const { projectId } = await seed();
+    // Borrador (intento procesado, sin confirmar) en otro documento del mismo proyecto.
+    const documentId = await id(
+      `INSERT INTO tdr_documents (project_id, storage_provider, storage_key, original_filename, mime_type, size_bytes, sha256)
+       VALUES ($1, 'local', $2, 'otro.pdf', 'application/pdf', 10, $3) RETURNING id`,
+      [projectId, `tdr/${randomUUID()}.pdf`, 'f'.repeat(64)],
+    );
+    const draftId = await id(
+      `INSERT INTO tdr_extractions (tdr_document_id, idempotency_key, provider, model, prompt_version, schema_version, status, raw_response)
+       VALUES ($1, $2, 'prueba', 'modelo', 'v1', 'v1', 'processed', '{"items":[]}') RETURNING id`,
+      [documentId, randomUUID()],
+    );
+    const draftItem = await id(
+      `INSERT INTO tdr_items (extraction_id, item_number, rubro, producto, descripcion, source)
+       VALUES ($1, 1, 'Rubro', 'Producto', 'Descripción', 'manual') RETURNING id`,
+      [draftId],
+    );
+    expect(getPgErrorCode(await failure(() => createPaymentReceipt(client, receipt(draftItem, 'a'))))).toBe(PgErrorCode.checkViolation);
   });
 });

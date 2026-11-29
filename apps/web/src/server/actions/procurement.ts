@@ -7,34 +7,28 @@ import {
   createPayment,
   createPurchaseOrder,
   deletePayment,
-  getItemProjectId,
   getProject,
   getPurchaseOrderProjectId,
-  setItemOrder,
-  updateOrderLine,
   updatePayment,
   withTransaction,
 } from '@erp/db';
 import { formValues, type ActionState, type InlineResult } from '@/lib/action-state';
-import { ALLOCATION_PREFIX, RAISE_COST_FIRST } from '@/lib/constants';
+import { ALLOCATION_PREFIX, LINE_COST_PREFIX, RAISE_COST_FIRST } from '@/lib/constants';
 import { audit, authorize } from '../auth';
 import { db } from '../db';
 import { toUserMessage } from '../errors';
 import { loadMatrixView } from '../matrix';
 import {
   fieldErrors,
-  firstIssue,
   idSchema,
-  itemOrderChangeSchema,
   orderFormSchema,
-  orderLineChangeSchema,
+  parseLineCosts,
   parsePaymentAllocations,
   paymentFormSchema,
   versionSchema,
 } from '../schemas';
 
 const ABASTECIMIENTO = '/operacion/abastecimiento';
-const ITEM_GONE = 'El ítem ya no existe. Recarga la página.';
 
 /** Crea una orden de compra vacía en el proyecto; después se le asignan ítems. */
 export async function createOrder(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -55,55 +49,14 @@ export async function createOrder(_prev: ActionState, formData: FormData): Promi
     return { status: 'error', message: toUserMessage(error), values };
   }
   revalidatePath('/operacion', 'layout');
-  return { status: 'ok', message: `Orden ${parsed.data.code} creada. Asígnale ítems en la columna «Orden».` };
-}
-
-/** Pone un ítem en una orden, lo cambia de orden o lo quita. */
-export async function changeItemOrder(input: unknown): Promise<InlineResult> {
-  const parsed = itemOrderChangeSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) };
-  const { itemId, version, orderId } = parsed.data;
-  const auth = await authorize('procurement.write');
-  if (!auth.ok) return auth;
-  try {
-    const projectId = await getItemProjectId(db(), itemId);
-    if (projectId === null) return { ok: false, message: ITEM_GONE };
-    if (orderId !== null && (await getPurchaseOrderProjectId(db(), orderId)) !== projectId) {
-      return { ok: false, message: 'Esa orden no pertenece a este proyecto.' };
-    }
-    await withTransaction(db(), async (tx) => {
-      await setItemOrder(tx, itemId, version, orderId);
-      await audit(tx, auth.user, 'purchase_order_line.set_order', 'tdr_items', itemId, { orderId });
-    });
-  } catch (error) {
-    return { ok: false, message: toUserMessage(error) };
-  }
-  revalidatePath('/operacion', 'layout');
-  return { ok: true };
-}
-
-/** Guarda el costo o el responsable de pago de un ítem dentro de su orden. */
-export async function updateOrderLineField(input: unknown): Promise<InlineResult> {
-  const parsed = orderLineChangeSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) };
-  const change = parsed.data;
-  const auth = await authorize('procurement.write');
-  if (!auth.ok) return auth;
-  try {
-    await withTransaction(db(), async (tx) => {
-      await updateOrderLine(tx, change.itemId, change.version, { [change.field]: change.value });
-      await audit(tx, auth.user, 'purchase_order_line.update', 'tdr_items', change.itemId, { [change.field]: change.value });
-    });
-  } catch (error) {
-    return { ok: false, message: toUserMessage(error) };
-  }
-  revalidatePath('/operacion', 'layout');
-  return { ok: true };
+  return { status: 'ok', message: `Orden ${parsed.data.code} creada. Sus ítems se eligen al registrar un pago.` };
 }
 
 /**
  * Registra un pago o corrige uno existente, junto con su reparto entre los ítems de la orden.
- * Lo pagado de cada ítem se recalcula en la misma transacción.
+ * Desde la parte AB1 el pago también pone en la orden los ítems que paga, con el costo escrito
+ * (la matriz de Abastecimiento ya no se edita). Lo pagado de cada ítem se recalcula en la misma
+ * transacción.
  */
 export async function savePayment(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const values = formValues(formData);
@@ -111,19 +64,21 @@ export async function savePayment(_prev: ActionState, formData: FormData): Promi
   if (!auth.ok) return { status: 'error', message: auth.message, values };
   const parsed = paymentFormSchema.safeParse(values);
   const split = parsePaymentAllocations(values, parsed.success ? parsed.data.amount : null);
-  const invalid = { ...(parsed.success ? {} : fieldErrors(parsed.error)), ...split.fieldErrors };
+  const costs = parseLineCosts(values, new Set(split.allocations.map((allocation) => allocation.itemId)));
+  const invalid = { ...(parsed.success ? {} : fieldErrors(parsed.error)), ...split.fieldErrors, ...costs.fieldErrors };
   if (!parsed.success || Object.keys(invalid).length > 0) {
     return { status: 'error', message: 'Revisa los campos marcados.', fieldErrors: invalid, values };
   }
   if (split.message) return { status: 'error', message: split.message, values };
 
-  const input = { ...parsed.data, allocations: split.allocations };
+  // Parte AB1: el pago pone sus ítems en la orden con el costo escrito.
+  const input = { ...parsed.data, allocations: split.allocations, lineCosts: costs.lineCosts };
   let projectId: string | null = null;
   try {
     projectId = await getPurchaseOrderProjectId(db(), input.orderId);
     if (projectId === null) return { status: 'error', message: 'La orden ya no existe. Recarga la página.', values };
     await withTransaction(db(), async (tx) => {
-      const details = { orderId: input.orderId, amount: input.amount, allocations: input.allocations };
+      const details = { orderId: input.orderId, amount: input.amount, allocations: input.allocations, lineCosts: input.lineCosts };
       if (values['id']) {
         const id = idSchema('Pago').parse(values['id']);
         await updatePayment(tx, id, versionSchema.parse(values['version']), input);
@@ -141,6 +96,22 @@ export async function savePayment(_prev: ActionState, formData: FormData): Promi
         status: 'error',
         message: `No se guardó el pago: ${code ? `el ítem ${code}` : 'un ítem'} recibiría más que su costo en la orden. ${RAISE_COST_FIRST}`,
         fieldErrors: { [`${ALLOCATION_PREFIX}${error.itemId}`]: ['Supera el saldo del ítem. Primero sube su costo en la orden.'] },
+        values,
+      };
+    }
+    if (error instanceof BusinessRuleError && error.rule === 'paid_exceeds_amount' && error.itemId) {
+      return {
+        status: 'error',
+        message: toUserMessage(error),
+        fieldErrors: { [`${LINE_COST_PREFIX}${error.itemId}`]: ['No puede quedar por debajo de lo que ya se le pagó.'] },
+        values,
+      };
+    }
+    if (error instanceof BusinessRuleError && error.rule === 'allocation_other_order' && error.itemId) {
+      return {
+        status: 'error',
+        message: 'Uno de los ítems ya está en otra orden. Regístralo en un pago de esa orden.',
+        fieldErrors: { [`${LINE_COST_PREFIX}${error.itemId}`]: ['Está en otra orden.'] },
         values,
       };
     }

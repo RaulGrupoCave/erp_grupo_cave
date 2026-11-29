@@ -8,6 +8,8 @@
 | Adaptador de IA (etapa C, subfase 1.3) | **Pendiente:** falta que el usuario elija proveedor y tenga clave de API |
 | Etapa D (subfase 1.4): matriz editable y confirmación | **Completado (2026-11-27)**; pendiente la revisión del usuario. Resultado abajo; retirar tras la revisión |
 | Catálogos en Administración y alta automática de trabajador/proveedor (parte A) | **Completado en local (2026-11-28)**; probado por el usuario; `0013` aplicada en `erp`, `erp_test` y Supabase (2026-11-28). Resultado abajo |
+| Abastecimiento: pagos primero, orden e ítem desde el pago, foto del comprobante y link de pago (parte AB1) | **Completado en local (2026-11-29)**; aprobado con AB-D1 = todos los ítems, de solo lectura; AB-D2 = costo escrito en el pago (anticipos); AB-D3 = foto y link por ítem. `0014` en `erp`, `erp_test` y Supabase (2026-11-29). Resultado abajo |
+| Planificación: columna Días y sin Contrato (parte P1) | **Completado en local (2026-11-29)**; aprobado. Resultado abajo |
 | Requerimiento: P. unit y Subtotal editables (parte R3) | **Completado en local (2026-11-29)**; R3-D1 = se recalcula, R3-D2 = contabilidad también cambia el proveedor. Resultado abajo |
 | Requerimiento: proveedor elegible por ítem (parte R2) | **Completado en local (2026-11-29)**; aprobado por el usuario. Resultado abajo |
 | Requerimiento: columnas de la matriz por evento y descarga en PDF (parte R) | **Completado en local (2026-11-29)**; aprobado con pdfkit. Pendiente la revisión del usuario; siguen más cambios a la pantalla. Resultado abajo |
@@ -27,6 +29,62 @@ Cada punto necesita su propio plan y aprobación.
 7. **Datos reales y piloto.**
 
 Las tareas completadas (usuarios y permisos, control de campo en Ejecución, reparto de pagos, demostración y fotografías, etapas A–C de Requerimiento, subfase 1.1) se retiraron de este archivo. Sus decisiones vigentes están en `AGENTS.md`, su estado en `MEMORY.md` y su detalle en el historial de Git.
+
+---
+
+## Tarea propuesta: Abastecimiento con los pagos primero (parte AB1, 2026-11-29)
+
+**Estado:** completado en local el 2026-11-29. Decisiones del usuario: **AB-D1** la matriz muestra todos los ítems, de solo lectura; **AB-D2** el costo del ítem en la orden lo escribe a mano quien registra el pago (los pagos pueden ser anticipos); **AB-D3** foto del comprobante y link de pago **por ítem**, en la matriz; **AB-D4** link de pago vacío, sin guardar nada.
+
+**Resultado:**
+
+- Pantalla: indicadores → «Pagos registrados» (botón «Registrar pago», «Crear orden» y órdenes sin ítems al pie) → «Órdenes por entregable» de solo lectura con columnas «Comprobante» (`PaymentReceiptCell`: ver, «+ Foto», ✕) y «Link de pago» («—»). Se quitaron la edición en línea de `OrderCells`, las acciones `changeItemOrder`/`updateOrderLineField` y sus esquemas.
+- Pago: el formulario lista los ítems de la orden y un selector «Producto que se paga» con los ítems sin orden (agrupados por evento); cada fila tiene «Costo en la orden» (`costo:<ítem>`, obligatorio si recibe parte del pago). En la misma transacción, `applyLineCosts` crea la línea o cambia su costo (rechaza otra orden o un costo menor que lo pagado por otros pagos) y, al editar o eliminar un pago, `releaseUnpaidLines` saca de la orden los ítems que quedan sin pagos (la matriz solo refleja los pagos).
+- Comprobantes: migración `0014` (`item_payment_receipts`, con RLS y `erp_app_all` si existe el rol), repositorio `payment-receipts.ts`, rutas `/api/items/[id]/comprobantes` (`procurement.write`) y `/api/comprobantes/[id]` (`procurement.read`), acciones `payment-receipts.ts`; reutilizan la validación y la subida firmada de las evidencias, en `evidencias/comprobantes/…` (mismo bucket privado).
+- Pruebas: `db` 122 (pago que agrega ítems y anticipos, rechazos, liberación de ítems, comprobantes), `web` 167, typecheck, lint de `src` (sin errores; 2 advertencias previas en `inline.tsx`) y build. En `web-verificacion` (proyecto «PRUEBA etapa D»): orden de prueba, anticipo de $300 a un ítem con costo $1.000 → matriz con «Anticipo», subida y vista del comprobante; contabilidad lo ve sin botones y el servidor le responde 403 al subir. Se eliminaron comprobante, pago, línea y orden de prueba (quedan sus entradas en `audit_log`).
+- **Supabase (aprobado por el usuario, 2026-11-29):** `0014` aplicada con `db:migrate:supabase` y `db:supabase:setup --grants`; comprobado RLS activo, política `erp_app_all` y permisos de `erp_app` en `item_payment_receipts` (0 filas). Sin cambios de buckets: los comprobantes van al bucket privado `evidencias`. No se probó una subida en `web-supabase`. «R. de pago» se muestra pero ya no se edita en pantalla.
+
+**Objetivo (pedido del usuario):** en Operación › Abastecimiento, (1) la tarjeta «Pagos registrados» con «Registrar pago» va primero y «Crear orden» pasa a esa tarjeta; (2) en el registro del pago se elige la orden y el producto (ítem) que se paga, y la tabla «Órdenes por entregable» solo refleja lo registrado en los pagos; (3) dos columnas nuevas: foto del comprobante del pago y link de pago (vacío por ahora).
+
+**Hoy:** el ítem se agrega a una orden desde la matriz (`OrderCells`: orden, responsable de pago y costo en la orden editables) y el formulario de pago solo reparte entre los ítems que ya están en la orden.
+
+**Pasos:**
+
+1. **Orden en pantalla** (`abastecimiento/page.tsx`): KPIs → «Pagos registrados» (con «Registrar pago» y el formulario «Crear orden» al pie) → «Órdenes por entregable». La lista de órdenes sin ítems pasa a la tarjeta de pagos.
+2. **Orden e ítem desde el pago** (`payment-form.tsx`, `savePayment`, repositorio de pagos): al elegir la orden, el formulario lista **todos** los ítems del evento (no solo los de la orden) para elegir a cuál(es) se paga. Al guardar, en la misma transacción, el servidor agrega a la orden los ítems elegidos que aún no están (línea con costo = subtotal del ítem, AB-D2) y guarda el reparto. Siguen las reglas: no pagar más que el costo, un ítem en otra orden no se mueve, control de versión y `audit_log`.
+3. **Matriz de solo lectura** (AB-D1): «Órdenes por entregable» deja de editar orden, costo y responsable de pago; muestra lo que resulta de los pagos.
+4. **Foto del comprobante** (AB-D3): migración `0014` con `payment_receipts` (una foto por pago: referencia de almacenamiento, nombre, tipo, tamaño, sha256, quién y cuándo; sin binarios en la base), ruta de API para subir/ver/eliminar con `authorize('procurement.write' | 'procurement.read', { projectId })` y `audit`, mismo adaptador de almacenamiento y validación de imágenes que las fotografías de Ejecución (incluido «Tomar foto» en celular). Columna «Comprobante» en «Pagos registrados»: subir, ver, reemplazar o quitar (superusuario); contabilidad solo ver.
+5. **Link de pago** (AB-D4): columna «Link de pago» en «Pagos registrados», vacía («—»), sin columna en la base hasta que exista el link.
+6. Actualizar AGENTS.md §2 (vista previa: comprobante de pago) y §7 (`0014`), `MEMORY.md`.
+
+**Datos e infraestructura:** migración nueva `0014` en `erp` y `erp_test` (no destructiva). En Supabase solo con aprobación aparte (migración, política `erp_app_all`, carpeta de archivos en el bucket privado). Sin dependencias nuevas.
+
+**Decisiones:**
+
+- **AB-D1** ¿La tabla «Órdenes por entregable» muestra todos los ítems del evento (los no pagados como «Sin orden»), o solo los ítems que aparecen en algún pago? Recomendado: todos, de solo lectura.
+- **AB-D2** Costo del ítem en la orden: recomendado tomar el subtotal de Requerimiento (sin costo no se le puede pagar); el «responsable de pago» por ítem sale de la pantalla (el dato queda en la base).
+- **AB-D3** Las dos columnas van en «Pagos registrados» (una foto por pago). Alternativa: por ítem en la matriz.
+- **AB-D4** Link de pago: solo la columna vacía, sin guardar nada todavía.
+
+**Pruebas:** repositorio (pago que agrega ítems a la orden, rechazo de ítem de otra orden o sin costo, comprobante), cobertura de `authorize`, typecheck, lint de `src`, tests `web` y `db`, build; en `web-verificacion`: registrar un pago eligiendo orden e ítem, ver el reflejo en la matriz, subir y ver un comprobante con superusuario y verlo con contabilidad; deshacer los datos de prueba.
+
+**Riesgos:** el pago y el alta de la línea van juntos (si falla uno, no queda ninguno); un archivo subido cuyo registro falle se borra (compensación). Pagos existentes de la demostración no cambian.
+
+---
+
+## Tarea propuesta: Planificación con Días y sin Contrato (parte P1, 2026-11-29)
+
+**Estado:** completado en local el 2026-11-29 (aprobado). Tests de `web` (168), typecheck, lint de `src` y build; en `web-verificacion`, la matriz de Cuenca de un empleado de campo muestra Ítem, Producto, Días, Cant., Responsable, Proveedor, Costo y Actividades, sin Contrato, y el total bajo Costo. No se volvió a probar el guardado (su código no cambió). `items.plan_contract`, la acción y `contract_status` siguen sin pantalla.
+
+**Objetivo:** en Operación › Planificación (vista «Matriz»), mostrar la columna **Días** (solo lectura, como en Requerimiento, junto a Cant.) y quitar la columna **Contrato**.
+
+**Cómo:**
+
+- `planificacion/page.tsx`: encabezado «Días» antes de «Cant.» (mismo orden que Requerimiento), celda `formatQuantity(item.dias)`; quitar «Contrato»; ajustar el pie (`colSpan`) y la nota de abajo («Responsable, proveedor y costo se guardan al cambiarlos…»).
+- `components/operacion/inline.tsx` (`PlanCells`): quitar la celda y el guardado del estado del contrato y su prop `contractStatus` (solo se usa aquí).
+- **Se conserva** el dato: `item_plans.contract_status` sigue en la base, igual que la acción, el esquema y el permiso `items.plan_contract` (sin pantalla por ahora). Sin migración ni dependencias.
+
+**Pruebas:** typecheck, lint de `src`, tests y build; en `web-verificacion`, ver la matriz de Planificación de Graduaciones UNEMI con superusuario y con un empleado de campo (Días visible, sin Contrato, el costo y el proveedor se siguen guardando).
 
 ---
 

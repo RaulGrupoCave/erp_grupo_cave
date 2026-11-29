@@ -77,6 +77,9 @@ function MatrixTable({
                 <th scope="col">Ítem</th>
                 <th scope="col">Producto</th>
                 <th scope="col" className="num">
+                  Días
+                </th>
+                <th scope="col" className="num">
                   Cant.
                 </th>
                 <th scope="col">Responsable</th>
@@ -84,8 +87,7 @@ function MatrixTable({
                 <th scope="col" className="num">
                   Costo
                 </th>
-                <th scope="col">Actividades</th>
-                <th scope="col">Contrato</th>
+                
               </tr>
             </thead>
             <tbody>
@@ -98,6 +100,7 @@ function MatrixTable({
                     <td>
                       <ProductCell producto={item.eventId ? (item.subproducto ?? item.producto) : item.producto} secondary={item.rubro} />
                     </td>
+                    <td className="num">{formatQuantity(item.dias)}</td>
                     <td className="num">{formatQuantity(item.cant)}</td>
                     <PlanCells
                       itemId={item.id}
@@ -109,12 +112,8 @@ function MatrixTable({
                       supplierName={item.supplierName}
                       suppliers={suppliers}
                       plannedCost={item.plannedCost}
-                      contractStatus={item.contractStatus}
                       planVersion={item.planVersion}
                       currencySymbol={currency === null || currency === 'USD' ? '$' : currency}
-                      activities={
-                        item.activityCount === 0 ? '—' : `${item.activityCount} ${item.activityCount === 1 ? 'actividad' : 'actividades'}`
-                      }
                     />
                   </tr>
                 );
@@ -123,18 +122,17 @@ function MatrixTable({
             <tfoot>
               <tr className="bg-bg font-semibold">
                 <td className="border-t border-line2" />
-                <td className="border-t border-line2" colSpan={4}>
+                <td className="border-t border-line2" colSpan={5}>
                   Total de {totals.itemCount} ítems
                 </td>
                 <td className="num border-t border-line2">{formatAmount(totals.plannedCost, currency)}</td>
-                <td className="border-t border-line2" colSpan={2} />
               </tr>
             </tfoot>
           </table>
         </div>
       </Card>
       <Note>
-        Responsable, proveedor, costo y contrato se guardan al cambiarlos (el costo, al salir del campo o con Enter). Aquí no aparece el
+        Responsable, proveedor y costo se guardan al cambiarlos (el costo, al salir del campo o con Enter). Aquí no aparece el
         precio al cliente ni el margen: Operación trabaja contra el costo asignado.
       </Note>
     </>

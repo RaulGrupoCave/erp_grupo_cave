@@ -14,7 +14,7 @@ import {
   SUPPLIER_KINDS,
   USER_ROLES,
 } from '@erp/db';
-import { ALLOCATION_PREFIX, NEW_CLIENT } from '@/lib/constants';
+import { ALLOCATION_PREFIX, LINE_COST_PREFIX, NEW_CLIENT } from '@/lib/constants';
 import { compareAmounts, sumAmounts } from '@/lib/money';
 import { longTextOrNull, parseDecimal, parseList, textOrNull } from '@/lib/parse';
 
@@ -286,20 +286,6 @@ export const orderFormSchema = z.object({
   code: requiredText(40, 'El código de la orden'),
 });
 
-/** Orden de un ítem (vacío = sin orden); `version` vacía significa que el ítem no estaba en ninguna orden. */
-export const itemOrderChangeSchema = z.object({
-  itemId: planTarget.itemId,
-  version: planTarget.version,
-  orderId: optionalId('Orden'),
-});
-
-const lineTarget = { itemId: uuid('Ítem'), version };
-/** Un campo de la línea de una orden: monto o responsable de pago. Lo pagado se calcula de los pagos. */
-export const orderLineChangeSchema = z.discriminatedUnion('field', [
-  z.object({ ...lineTarget, field: z.literal('amount'), value: requiredAmount('Costo') }),
-  z.object({ ...lineTarget, field: z.literal('paymentWorkerId'), value: optionalId('Responsable de pago') }),
-]);
-
 /** Alta y edición de un pago contra una orden. */
 export const paymentFormSchema = z.object({
   orderId: z.string({ error: 'Selecciona la orden.' }).uuid('Selecciona la orden.'),
@@ -353,6 +339,43 @@ export function parsePaymentAllocations(values: Record<string, string>, paymentA
     fieldErrors: errors,
     message: exceeds ? 'El reparto entre los ítems suma más que el monto del pago. Baja algún importe o sube el monto.' : null,
   };
+}
+
+export interface LineCostsResult {
+  /** Costo en la orden por ítem, en el orden en que llegaron. */
+  lineCosts: { itemId: string; amount: string }[];
+  /** Errores por campo (`costo:<ítem>`). */
+  fieldErrors: FieldErrors;
+}
+
+/**
+ * Costo en la orden de cada ítem del registro de pago: campos `costo:<id del ítem>` (parte AB1).
+ * Es obligatorio en los ítems que reciben parte del pago; vacío en uno sin reparto significa
+ * «sin cambio» y se ignora. `allocatedIds` son los ítems con importe en el reparto.
+ */
+export function parseLineCosts(values: Record<string, string>, allocatedIds: ReadonlySet<string>): LineCostsResult {
+  const lineCosts: LineCostsResult['lineCosts'] = [];
+  const errors: FieldErrors = {};
+  const amountSchema = optionalAmount('Costo');
+  for (const [key, raw] of Object.entries(values)) {
+    if (!key.startsWith(LINE_COST_PREFIX)) continue;
+    const itemId = key.slice(LINE_COST_PREFIX.length);
+    if (!z.string().uuid().safeParse(itemId).success) {
+      errors[key] = ['Ítem no válido.'];
+      continue;
+    }
+    const parsed = amountSchema.safeParse(raw);
+    if (!parsed.success) {
+      errors[key] = [firstIssue(parsed.error)];
+      continue;
+    }
+    if (parsed.data === null) {
+      if (allocatedIds.has(itemId)) errors[key] = ['Escribe el costo del ítem en la orden.'];
+      continue;
+    }
+    lineCosts.push({ itemId, amount: parsed.data });
+  }
+  return { lineCosts, fieldErrors: errors };
 }
 
 /** Primer mensaje de error de un resultado fallido de zod, para ediciones de un solo campo. */

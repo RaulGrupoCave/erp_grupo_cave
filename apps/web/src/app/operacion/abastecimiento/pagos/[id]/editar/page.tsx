@@ -8,7 +8,7 @@ import { formatAmount } from '@/lib/format';
 import { subtractAmounts } from '@/lib/money';
 import { requirePageUser } from '@/server/auth';
 import { db } from '@/server/db';
-import { loadMatrixView } from '@/server/matrix';
+import { ALL_EVENTS, loadMatrixView, paymentCandidates } from '@/server/matrix';
 
 export const metadata: Metadata = { title: 'Editar pago' };
 
@@ -27,7 +27,7 @@ export default async function EditarPagoPage({ params }: { params: Promise<{ id:
   const [orders, lines, view, project] = await Promise.all([
     listPurchaseOrders(db(), payment.projectId),
     listOrderLines(db(), payment.projectId),
-    loadMatrixView(payment.projectId),
+    loadMatrixView(payment.projectId, undefined, ALL_EVENTS),
     getProject(db(), payment.projectId),
   ]);
   const own = new Map(payment.allocations.map((allocation) => [allocation.itemId, allocation.amount]));
@@ -47,6 +47,7 @@ export default async function EditarPagoPage({ params }: { params: Promise<{ id:
             // Lo pagado del ítem sin contar la parte de este mismo pago.
             paidByOthers: subtractAmounts(line.paidAmount, own.get(line.itemId) ?? '0'),
           }))}
+          candidates={paymentCandidates(view)}
           currency={project?.currency ?? null}
           initial={{
             id: payment.id,

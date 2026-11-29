@@ -119,7 +119,7 @@ describe('estructura', () => {
     expect(rows[0]?.schema).toBe(config.schema);
   });
 
-  it('tiene las tablas de las migraciones 0001-0013', async () => {
+  it('tiene las tablas de las migraciones 0001-0014', async () => {
     const { rows } = await client.query<{ tablename: string }>(
       `SELECT tablename FROM pg_tables WHERE schemaname = $1 AND tablename <> 'pgmigrations' ORDER BY 1`,
       [config.schema],
@@ -133,6 +133,7 @@ describe('estructura', () => {
       'companies',
       'item_evidences',
       'item_execution',
+      'item_payment_receipts',
       'item_plans',
       'payment_allocations',
       'payments',

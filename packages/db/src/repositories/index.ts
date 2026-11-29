@@ -98,6 +98,16 @@ export {
   type EvidenceInput,
 } from './evidences.ts';
 export {
+  listProjectPaymentReceipts,
+  getPaymentReceiptFile,
+  findPaymentReceiptByHash,
+  createPaymentReceipt,
+  deletePaymentReceipt,
+  type PaymentReceipt,
+  type PaymentReceiptFile,
+  type PaymentReceiptInput,
+} from './payment-receipts.ts';
+export {
   listUsers,
   getUser,
   getUserByAuthSubject,

@@ -9,23 +9,30 @@ export interface EvidenceUploadDeps {
   findByHash(itemId: string, sha256: string): Promise<{ id: string; originalFilename: string } | null>;
   create(input: EvidenceInput): Promise<string>;
   isUniqueViolation(error: unknown): boolean;
+  /** Carpeta dentro del bucket de evidencias: vacía para las fotografías de Ejecución, `comprobantes/` para los de pago (AB1). */
+  keyFolder?: string;
+  /** El archivo es un comprobante de pago (cambia el aviso de repetido). */
+  receipt?: boolean;
 }
 
 export type EvidenceUploadResult =
   | { ok: true; evidenceId: string; filename: string }
   | { ok: false; code: ImageValidationError | 'duplicate' | 'missing' | 'invalid_key'; message: string };
 
+const duplicateMessage = (deps: EvidenceUploadDeps, filename: string) =>
+  deps.receipt ? `Este comprobante ya está cargado en el ítem como «${filename}».` : `Esta fotografía ya está cargada en el ítem como «${filename}».`;
+
 const UUID_PART = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const EXTENSIONS = [...new Set(Object.values(IMAGE_TYPES))].join('|');
 
 /** Clave opaca de una fotografía: nunca el nombre original ni una ruta del sistema de archivos. */
-export function newEvidenceKey(projectId: string, itemId: string, extension: string): string {
-  return `evidencias/${projectId}/${itemId}/${randomUUID()}.${extension}`;
+export function newEvidenceKey(projectId: string, itemId: string, extension: string, folder = ''): string {
+  return `evidencias/${folder}${projectId}/${itemId}/${randomUUID()}.${extension}`;
 }
 
 /** ¿La clave es la de una fotografía nueva de ese ítem? Impide registrar archivos ajenos. */
-export function isEvidenceKeyFor(key: string, projectId: string, itemId: string): boolean {
-  return new RegExp(`^evidencias/${projectId}/${itemId}/${UUID_PART}\\.(${EXTENSIONS})$`).test(key);
+export function isEvidenceKeyFor(key: string, projectId: string, itemId: string, folder = ''): boolean {
+  return new RegExp(`^evidencias/${folder}${projectId}/${itemId}/${UUID_PART}\\.(${EXTENSIONS})$`).test(key);
 }
 
 /**
@@ -51,14 +58,14 @@ export async function uploadEvidence(
   const duplicateResult = (filename: string): EvidenceUploadResult => ({
     ok: false,
     code: 'duplicate',
-    message: `Esta fotografía ya está cargada en el ítem como «${filename}».`,
+    message: duplicateMessage(deps, filename),
   });
   const duplicate = await deps.findByHash(input.itemId, sha256);
   if (duplicate) return duplicateResult(duplicate.originalFilename);
 
   const filename = sanitizeImageFilename(input.name, checked.mime);
   // Clave opaca: nunca el nombre original ni una ruta del sistema de archivos.
-  const storageKey = newEvidenceKey(input.projectId, input.itemId, IMAGE_TYPES[checked.mime]);
+  const storageKey = newEvidenceKey(input.projectId, input.itemId, IMAGE_TYPES[checked.mime], deps.keyFolder);
   await deps.storage.put(storageKey, input.bytes);
   try {
     const evidenceId = await deps.create({
@@ -97,7 +104,7 @@ export async function registerStoredEvidence(
     uploadedBy: string | null;
   },
 ): Promise<EvidenceUploadResult> {
-  if (!isEvidenceKeyFor(input.key, input.projectId, input.itemId)) {
+  if (!isEvidenceKeyFor(input.key, input.projectId, input.itemId, deps.keyFolder)) {
     return { ok: false, code: 'invalid_key', message: 'La fotografía no corresponde a este ítem.' };
   }
   let bytes: Uint8Array;
@@ -117,7 +124,7 @@ export async function registerStoredEvidence(
   const duplicate = await deps.findByHash(input.itemId, sha256);
   if (duplicate) {
     await discard();
-    return { ok: false, code: 'duplicate', message: `Esta fotografía ya está cargada en el ítem como «${duplicate.originalFilename}».` };
+    return { ok: false, code: 'duplicate', message: duplicateMessage(deps, duplicate.originalFilename) };
   }
   try {
     const evidenceId = await deps.create({
@@ -135,7 +142,7 @@ export async function registerStoredEvidence(
   } catch (error) {
     await discard();
     if (deps.isUniqueViolation(error)) {
-      return { ok: false, code: 'duplicate', message: `Esta fotografía ya está cargada en el ítem como «${filename}».` };
+      return { ok: false, code: 'duplicate', message: duplicateMessage(deps, filename) };
     }
     throw error;
   }

@@ -37,6 +37,23 @@ export interface MatrixView {
 }
 
 /**
+ * Ítems de la matriz que todavía no están en ninguna orden: el registro de pago los puede
+ * agregar a la suya (parte AB1). `view` debe cargarse con todos los eventos (`ALL_EVENTS`).
+ */
+export function paymentCandidates(view: MatrixView | null): { itemId: string; code: string; producto: string; eventName: string | null }[] {
+  if (!view) return [];
+  const eventNames = new Map(view.events.map((event) => [event.id, event.name]));
+  return view.items
+    .filter((item) => item.orderId === null)
+    .map((item) => ({
+      itemId: item.id,
+      code: item.code,
+      producto: item.eventId ? (item.subproducto ?? item.producto) : item.producto,
+      eventName: item.eventId ? (eventNames.get(item.eventId) ?? null) : null,
+    }));
+}
+
+/**
  * Matriz confirmada vigente del proyecto, de la que cuelgan Planificación, Abastecimiento y
  * Ejecución. Devuelve null si el proyecto todavía no tiene una matriz confirmada.
  *

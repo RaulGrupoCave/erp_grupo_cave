@@ -181,6 +181,13 @@ export interface PaymentData {
 export interface PaymentInput extends PaymentData {
   /** Reparto entre ítems de la orden. Puede sumar menos que el monto (pago repartido en parte). */
   allocations: PaymentAllocation[];
+  /**
+   * Costo en la orden de los ítems que se pagan, escrito en el registro del pago (parte AB1).
+   * Un ítem sin orden entra en la del pago con ese costo; uno que ya está en ella cambia su
+   * costo si es distinto. Un ítem de otra orden se rechaza. Opcional: sin él, solo se reparte
+   * entre los ítems que ya están en la orden.
+   */
+  lineCosts?: PaymentAllocation[];
 }
 
 export interface PaymentDetail extends PaymentData {
@@ -256,6 +263,43 @@ async function insertAllocations(db: Queryable, paymentId: string, orderId: stri
 }
 
 /**
+ * Pone en la orden del pago los ítems que se pagan, con el costo escrito en el pago: crea la
+ * línea si el ítem no tiene orden y cambia el costo si ya está en esta orden. Se llama con las
+ * líneas de la orden bloqueadas y antes de guardar el reparto. La base exige que orden e ítem
+ * sean del mismo proyecto y que el costo no quede por debajo de lo pagado.
+ */
+async function applyLineCosts(db: Queryable, orderId: string, input: PaymentInput): Promise<void> {
+  if (!input.lineCosts || input.lineCosts.length === 0) return;
+  const allocated = new Set(input.allocations.map((allocation) => allocation.itemId));
+  const current = await db.query<{ itemId: string; orderId: string | null; belowPaid: boolean | null }>(
+    `SELECT i.item_id AS "itemId", l.purchase_order_id AS "orderId", i.amount < l.paid_amount AS "belowPaid"
+       FROM unnest($1::uuid[], $2::numeric[]) WITH ORDINALITY AS i(item_id, amount, position)
+       LEFT JOIN purchase_order_lines l ON l.tdr_item_id = i.item_id
+      ORDER BY i.position`,
+    [input.lineCosts.map((line) => line.itemId), input.lineCosts.map((line) => line.amount)],
+  );
+  // Un ítem sin orden solo entra si recibe parte de este pago: la matriz refleja lo pagado.
+  const keep = new Set<string>();
+  for (const line of current.rows) {
+    if (line.orderId !== null && line.orderId !== orderId) throw new BusinessRuleError('allocation_other_order', line.itemId);
+    if (line.belowPaid) throw new BusinessRuleError('paid_exceeds_amount', line.itemId);
+    if (line.orderId !== null || allocated.has(line.itemId)) keep.add(line.itemId);
+  }
+  const lineCosts = input.lineCosts.filter((line) => keep.has(line.itemId));
+  if (lineCosts.length === 0) return;
+  const itemIds = lineCosts.map((line) => line.itemId);
+  const amounts = lineCosts.map((line) => line.amount);
+  await db.query(
+    `INSERT INTO purchase_order_lines (purchase_order_id, tdr_item_id, amount)
+     SELECT $1, i.item_id, i.amount FROM unnest($2::uuid[], $3::numeric[]) AS i(item_id, amount)
+     ON CONFLICT (tdr_item_id) DO UPDATE SET amount = EXCLUDED.amount
+      WHERE purchase_order_lines.purchase_order_id = EXCLUDED.purchase_order_id
+        AND purchase_order_lines.amount <> EXCLUDED.amount`,
+    [orderId, itemIds, amounts],
+  );
+}
+
+/**
  * Registra un pago y su reparto. Son varias sentencias: debe ejecutarse dentro de una
  * transacción del llamador (`withTransaction`), igual que `updatePayment` y `deletePayment`.
  */
@@ -267,6 +311,7 @@ export async function createPayment(db: Queryable, input: PaymentInput): Promise
   const id = rows[0]?.id;
   if (!id) throw new Error('INSERT de pago sin resultado');
   await lockOrderLines(db, input.orderId);
+  await applyLineCosts(db, input.orderId, input);
   await insertAllocations(db, id, input.orderId, input.allocations);
   return id;
 }
@@ -296,20 +341,46 @@ export async function updatePayment(db: Queryable, id: string, expectedVersion: 
   await lockOrderLines(db, current.orderId);
   if (input.orderId !== current.orderId) await lockOrderLines(db, input.orderId);
 
-  await db.query(`DELETE FROM payment_allocations WHERE payment_id = $1`, [id]);
+  const touched = await removeAllocations(db, id);
   await db.query(
     `UPDATE payments SET purchase_order_id = $2, paid_on = $3, concept = $4, method = $5, amount = $6, support = $7 WHERE id = $1`,
     [id, input.orderId, input.paidOn, input.concept, input.method, input.amount, input.support],
   );
+  await applyLineCosts(db, input.orderId, input);
   await insertAllocations(db, id, input.orderId, input.allocations);
+  await releaseUnpaidLines(db, touched);
 }
 
 /** Elimina un pago y su reparto: lo pagado de sus ítems baja. Requiere una transacción del llamador. */
 export async function deletePayment(db: Queryable, id: string, expectedVersion: number): Promise<void> {
   const current = await lockPayment(db, id, expectedVersion);
   await lockOrderLines(db, current.orderId);
-  await db.query(`DELETE FROM payment_allocations WHERE payment_id = $1`, [id]);
+  const touched = await removeAllocations(db, id);
   await db.query(`DELETE FROM payments WHERE id = $1`, [id]);
+  await releaseUnpaidLines(db, touched);
+}
+
+/** Borra el reparto de un pago y devuelve las líneas a las que repartía. */
+async function removeAllocations(db: Queryable, paymentId: string): Promise<string[]> {
+  const { rows } = await db.query<{ lineId: string }>(
+    `DELETE FROM payment_allocations WHERE payment_id = $1 RETURNING purchase_order_line_id AS "lineId"`,
+    [paymentId],
+  );
+  return rows.map((row) => row.lineId);
+}
+
+/**
+ * Parte AB1: la matriz de Abastecimiento solo refleja los pagos. Un ítem que este pago puso o
+ * mantenía en la orden y que se queda sin ningún pago sale de ella (vuelve a «Sin orden»).
+ */
+async function releaseUnpaidLines(db: Queryable, lineIds: readonly string[]): Promise<void> {
+  if (lineIds.length === 0) return;
+  await db.query(
+    `DELETE FROM purchase_order_lines l
+      WHERE l.id = ANY($1::uuid[])
+        AND NOT EXISTS (SELECT 1 FROM payment_allocations a WHERE a.purchase_order_line_id = l.id)`,
+    [lineIds],
+  );
 }
 
 /** Línea cuyo «pagado» no coincide con sus repartos: valor escrito a mano antes de la migración 0008. */

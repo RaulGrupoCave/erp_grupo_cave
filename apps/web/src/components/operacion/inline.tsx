@@ -1,13 +1,13 @@
 'use client';
 
 import { useState, useTransition, type ReactNode } from 'react';
-import type { ActivityStatus, CheckResult, ContractStatus, MountStatus, OperationalStatus } from '@erp/db';
+import type { ActivityStatus, CheckResult, MountStatus, OperationalStatus } from '@erp/db';
 import { useCan } from '@/components/access';
 import type { Permission } from '@/domain/access/permissions';
 import type { InlineResult } from '@/lib/action-state';
 import { formatAmount, formatUnitPrice } from '@/lib/format';
 import { Pill } from '@/components/ui';
-import { ACTIVITY_STATUS, CHECK_RESULT, CONTRACT_STATUS, MOUNT_STATUS, OPERATIONAL_STATUS } from '@/lib/labels';
+import { ACTIVITY_STATUS, CHECK_RESULT, MOUNT_STATUS, OPERATIONAL_STATUS } from '@/lib/labels';
 import { assignResponsible, updateItemPlan } from '@/server/actions/planning';
 import { updateActivityField, updateCheckResult, updateMountStatus, updateOperationalStatus } from '@/server/actions/status';
 
@@ -202,7 +202,7 @@ export function PriceCells({
         <input
           // La clave reinicia el campo cuando llega un valor distinto o se rechaza lo escrito.
           key={`${saved[field]}:${rejections}`}
-          className="field w-24 !py-1.25 text-right tabular-nums disabled:opacity-60"
+          className="field w-24 py-1.25 text-right tabular-nums disabled:opacity-60"
           aria-label={`${label} del ítem ${itemLabel}`}
           inputMode="decimal"
           autoComplete="off"
@@ -236,15 +236,14 @@ export function PriceCells({
   );
 }
 
-const CONTRACT_OPTIONS = Object.entries(CONTRACT_STATUS) as [ContractStatus, (typeof CONTRACT_STATUS)[ContractStatus]][];
-
 /** Texto de un importe para un campo de entrada, en formato es-EC y sin símbolo: «8.400,50». */
 export const amountText = (amount: string | null) => (amount === null ? '' : formatAmount(amount, 'USD').slice(1));
 
 /**
- * Celdas editables de una fila de la matriz de planificación: responsable, proveedor, costo,
- * actividades (solo lectura) y contrato. Comparten un mismo guardado porque proveedor, costo y
- * contrato viven en el mismo registro y cada cambio sube su versión.
+ * Celdas editables de una fila de la matriz de planificación: responsable, proveedor, costo y
+ * actividades (solo lectura). Proveedor y costo comparten guardado porque viven en el mismo
+ * registro y cada cambio sube su versión. El estado del contrato ya no se muestra (PLAN.md,
+ * parte P1): el dato sigue en `item_plans.contract_status`.
  */
 export function PlanCells({
   itemId,
@@ -256,10 +255,8 @@ export function PlanCells({
   supplierName,
   suppliers,
   plannedCost,
-  contractStatus,
   planVersion,
   currencySymbol,
-  activities,
 }: {
   itemId: string;
   itemLabel: string;
@@ -270,23 +267,20 @@ export function PlanCells({
   supplierName: string | null;
   suppliers: Option[];
   plannedCost: string | null;
-  contractStatus: ContractStatus | null;
   planVersion: number | null;
   currencySymbol: string;
-  activities: ReactNode;
 }) {
-  const { pending, error, save, rejections } = useInlineSave<'supplierId' | 'plannedCost' | 'contractStatus'>();
+  const { pending, error, save, rejections } = useInlineSave<'supplierId' | 'plannedCost'>();
   const [draft, setDraft] = useState<{ field: string; value: string }>({ field: '', value: '' });
   const version = planVersion === null ? '' : String(planVersion);
-  const send = (field: 'supplierId' | 'plannedCost' | 'contractStatus', value: string) => {
+  const send = (field: 'supplierId' | 'plannedCost', value: string) => {
     setDraft({ field, value });
     save(field, () => updateItemPlan({ itemId, version, field, value }));
   };
   const shown = (field: string, saved: string) => (pending && draft.field === field ? draft.value : saved);
   const savedCost = amountText(plannedCost);
-  // Proveedor y costo: superusuario y el empleado de campo responsable; contrato: superusuario.
+  // Proveedor y costo: superusuario, contabilidad y el empleado de campo responsable.
   const canCost = useCan('items.plan_cost');
-  const canContract = useCan('items.plan_contract');
 
   return (
     <>
@@ -323,7 +317,7 @@ export function PlanCells({
             <input
               // La clave reinicia el campo cuando llega un costo distinto o se rechaza lo escrito.
               key={`${savedCost}:${rejections}`}
-              className="field w-26 !py-1.25 text-right tabular-nums disabled:opacity-60"
+              className="field w-26 py-1.25 text-right tabular-nums disabled:opacity-60"
               aria-label={`Costo asignado del ítem ${itemLabel}`}
               inputMode="decimal"
               autoComplete="off"
@@ -350,30 +344,6 @@ export function PlanCells({
           `${currencySymbol} ${savedCost}`
         )}
         <InlineError message={error?.field === 'plannedCost' ? error.message : undefined} />
-      </td>
-      <td className="text-mut">{activities}</td>
-      <td>
-        {canContract ? (
-          <select
-            className={`${SELECT_CLASS} !min-w-28`}
-            aria-label={`Contrato del ítem ${itemLabel}`}
-            value={shown('contractStatus', contractStatus ?? '')}
-            disabled={pending}
-            onChange={(event) => send('contractStatus', event.target.value)}
-          >
-            {contractStatus === null ? <option value="">Sin definir</option> : null}
-            {CONTRACT_OPTIONS.map(([value, [label]]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        ) : contractStatus === null ? (
-          'Sin definir'
-        ) : (
-          CONTRACT_STATUS[contractStatus][0]
-        )}
-        <InlineError message={error?.field === 'contractStatus' ? error.message : undefined} />
       </td>
     </>
   );
@@ -444,29 +414,7 @@ export function ActivityCells({
         )}
       </td>
       {children}
-      <td>
-        {canEdit ? (
-          <select
-            className={`${SELECT_CLASS} !min-w-31`}
-            aria-label={`Estado de la actividad ${name}`}
-            value={shown('status', status ?? '')}
-            disabled={pending}
-            onChange={(event) => send('status', event.target.value)}
-          >
-            <option value="">Sin registrar</option>
-            {ACTIVITY_OPTIONS.map(([value, [label]]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        ) : status === null ? (
-          'Sin registrar'
-        ) : (
-          ACTIVITY_STATUS[status][0]
-        )}
-        <InlineError message={error?.field === 'status' ? error.message : undefined} />
-      </td>
+      
     </>
   );
 }

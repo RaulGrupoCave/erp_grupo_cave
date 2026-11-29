@@ -3,7 +3,8 @@
 ## 1. Estado actual
 - **Proyecto «Graduaciones UNEMI» cargado en `erp` el 2026-11-27** (migración `0011` en `erp` y `erp_test`): 3 eventos (Quito, Cuenca, Guayaquil), 593 ítems desde Excel, matriz por evento, estado operativo, responsable en bloque y fotos desde celular. Espera la revisión del usuario (decisiones G-1…G-8 de PLAN.md); sin commit (último commit del usuario: `8b833e2`; la etapa D tampoco está en un commit).
 - **Parte A (2026-11-28):** Trabajadores y Proveedores en Administración (solo superusuario; contabilidad sin catálogos en pantalla por ahora); `0013` crea el trabajador/proveedor al dar de alta un usuario sin vínculo. Aplicada en `erp`, `erp_test` y Supabase.
-- **Parte R (2026-11-29, local, sin commit):** Requerimiento por evento sin Saldo/Estado operativo/Fotos y «Descargar PDF» por alcance (pdfkit aprobado; `server/pdf/`, `/api/proyectos/[id]/matriz`); R2: proveedor elegible por ítem (`SupplierSelect`, acción `updateItemPlan`), y el PDF muestra el proveedor asignado; R3: P. unit y Subtotal editables (`PriceCells`; P. unit recalcula Subtotal = P. unit × cant × días en `saveItemPlan`), y contabilidad tiene `items.plan_cost` (decisión del usuario). El usuario seguirá pidiendo cambios a esta pantalla; los proyectos de prueba («Prueba 1» de demostración, «PRUEBA etapa D») no cuentan, solo Graduaciones UNEMI (aún sin responsables: ningún empleado de campo lo ve). `erp` tiene 18 usuarios de ejemplo.
+- **Parte R (2026-11-29, local, sin commit):** Requerimiento por evento sin Saldo/Estado operativo/Fotos y «Descargar PDF» por alcance (pdfkit aprobado; `server/pdf/`, `/api/proyectos/[id]/matriz`); R2: proveedor elegible por ítem (`SupplierSelect`, acción `updateItemPlan`), y el PDF muestra el proveedor asignado; R3: P. unit y Subtotal editables (`PriceCells`; P. unit recalcula Subtotal = P. unit × cant × días en `saveItemPlan`), y contabilidad tiene `items.plan_cost` (decisión del usuario). P1: Planificación con Días y sin Contrato (el dato sigue en la base, sin pantalla). El usuario seguirá pidiendo cambios a esta pantalla; los proyectos de prueba («Prueba 1» de demostración, «PRUEBA etapa D») no cuentan, solo Graduaciones UNEMI (aún sin responsables: ningún empleado de campo lo ve). `erp` tiene 18 usuarios de ejemplo.
+- **Parte AB1 (2026-11-29, local, sin commit):** Abastecimiento con pagos primero; orden, producto y costo (anticipos) se eligen en el pago; matriz de solo lectura con «Comprobante» (fotos por ítem, `0014` `item_payment_receipts`, en `erp`/`erp_test`/Supabase) y «Link de pago» vacío. Un ítem sin pagos sale de la orden.
 - **Supabase (parte S) en progreso:** proyecto `pwgnnqynbfppcmtekizi` (PG 17.12, pooler `aws-2-us-east-1`) con esquema `erp` (`0001`–`0013`), rol `erp_app`, RLS, buckets `tdr`/`evidencias` y Graduaciones UNEMI cargado (sin usuarios: los crea el usuario). Falta el primer superusuario, publicar y respaldos.
 
 ## 2. Decisiones aprobadas
@@ -21,11 +22,10 @@
 - `apps/web`: shell por rol, `server/auth.ts`, `integrations/auth/`; Requerimiento con `components/requerimiento/MatrixEditor.tsx` y `FichaProposal.tsx` (+ `StartManualButton`), `server/requerimiento-view.ts`, `lib/draft.ts`, acciones `server/actions/matrix.ts`; resto: carga de PDF, IA sin adaptador, Planificación/Abastecimiento/Ejecución, fotos, pagos, Usuarios.
 
 ## 4. Archivos relevantes
-- `packages/db/migrations/0001`–`0013` (aplicadas en local y Supabase; no editarlas; tras migrar Supabase, `db:supabase:setup --grants`). Toda tabla nueva necesita su política `erp_app_all` (o `db:supabase:setup --grants`). `packages/db/scripts/example-users.ts`.
+- `packages/db/migrations/0001`–`0014` (aplicadas en local y Supabase; no editarlas; tras migrar Supabase, `db:supabase:setup --grants`). Toda tabla nueva necesita su política `erp_app_all` (o `db:supabase:setup --grants`). `packages/db/scripts/example-users.ts`.
 - `apps/web/scripts/local/` (ignorado por Git): `demo-cave-v3.ts`, `graduaciones-unemi.json` y su conversor `xlsx-graduaciones-a-json.py` (Python sin dependencias).
 - `apps/web/src/components/operacion/events.tsx`, `event-checklist.tsx`, `bulk-assign.tsx`; `lib/events.ts`; `packages/db/src/import/cost-matrix.ts`.
-- `dumps/erp_antes_0007…` a `erp_antes_0011_2026-11-27.dump` (ignorados por Git).
-- `.env` lo mantiene el usuario; nunca versionarlo ni mostrarlo. `storage/` (raíz) ignorado.
+- `dumps/erp_antes_0007…` a `erp_antes_0011_2026-11-27.dump`, `.env` (lo mantiene el usuario; nunca versionarlo ni mostrarlo) y `storage/` (raíz): ignorados por Git.
 
 ## 5. Tareas y bloqueos
 - Adaptador de IA: el usuario debe elegir proveedor y tener clave; instalar su SDK con aprobación; autorizar envío de TDR reales. La importación de la propuesta solo se probó con una propuesta simulada.

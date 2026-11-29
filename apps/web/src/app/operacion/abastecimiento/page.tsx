@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { listPayments, listPurchaseOrders, listWorkers } from '@erp/db';
-import { DeletePaymentButton, NewOrderForm, OrderCells } from '@/components/operacion/procurement';
+import { listPayments, listProjectPaymentReceipts, listPurchaseOrders } from '@erp/db';
+import { PaymentReceiptCell, type ReceiptLink } from '@/components/operacion/payment-receipts';
+import { DeletePaymentButton, NewOrderForm } from '@/components/operacion/procurement';
 import { EventTabs } from '@/components/operacion/events';
 import { DemoBanner, Kpis, ModuleEmpty, SupplierName } from '@/components/operacion/shared';
 import { Card, EmptyState, Note, PageHeader, Pill } from '@/components/ui';
@@ -14,12 +15,13 @@ import { requirePageUser } from '@/server/auth';
 import { getCurrentProject } from '@/server/current-project';
 import { db } from '@/server/db';
 import { loadMatrixView } from '@/server/matrix';
+import { maxEvidenceBytes } from '@/server/storage';
 
 export const metadata: Metadata = { title: 'Abastecimiento' };
 
 const TITLE = 'Abastecimiento';
 const SUBTITLE =
-  'Lo que ya se compró y cómo se está pagando: las órdenes de cada entregable y los pagos registrados contra ellas, repartidos entre sus ítems.';
+  'Cómo se está pagando lo que se compra: los pagos registrados contra cada orden y, debajo, lo que reflejan en cada entregable.';
 
 export default async function AbastecimientoPage({ searchParams }: { searchParams: Promise<{ evento?: string | string[] }> }) {
   // Superusuario: edita. Contabilidad: solo lectura (U-D6). Campo y proveedor no entran.
@@ -31,37 +33,29 @@ export default async function AbastecimientoPage({ searchParams }: { searchParam
   const view = await loadMatrixView(project.id, user, (await searchParams).evento);
   if (!view) return <ModuleEmpty title={TITLE} subtitle={SUBTITLE} reason="matrix" canCreate={canCreate} />;
 
-  const [payments, orders, workers] = await Promise.all([
+  const [payments, orders, receipts] = await Promise.all([
     listPayments(db(), project.id),
     listPurchaseOrders(db(), project.id),
-    listWorkers(db(), { onlyActive: true }),
+    listProjectPaymentReceipts(db(), project.id),
   ]);
   const { items, totals } = view;
   const money = (amount: string | null) => formatAmount(amount, project.currency);
-  const symbol = project.currency === null || project.currency === 'USD' ? '$' : project.currency;
   const paidPercent = percentOf(totals.paidAmount, totals.orderedAmount);
   const unallocated = compareAmounts(totals.unallocatedPayments, '0') > 0;
   // Solo ocurre con datos anteriores al reparto de pagos que aún no se han convertido.
   const manualPaid = compareAmounts(totals.paymentsAmount, sumAmounts([totals.paidAmount, totals.unallocatedPayments])) !== 0;
   // Lo comprometido por ítem: el monto de su orden o, si aún no tiene orden, su costo asignado.
   const committedTotal = sumAmounts([totals.orderedAmount, totals.unorderedCost]);
-  const orderOptions = orders.map((order) => ({ id: order.id, name: order.code }));
-  const workerOptions = workers.map((worker) => ({ id: worker.id, name: worker.fullName }));
+  const receiptsByItem = new Map<string, ReceiptLink[]>();
+  for (const receipt of receipts) {
+    receiptsByItem.set(receipt.itemId, [...(receiptsByItem.get(receipt.itemId) ?? []), { id: receipt.id, filename: receipt.originalFilename }]);
+  }
+  const maxBytes = maxEvidenceBytes();
   const emptyOrders = orders.filter((order) => order.lineCount === 0).map((order) => order.code);
 
   return (
     <>
-      <PageHeader
-        title={TITLE}
-        subtitle={SUBTITLE}
-        actions={
-          canWrite && orders.length > 0 ? (
-            <Link href="/operacion/abastecimiento/pagos/nuevo" className="btn btn-p">
-              Registrar pago
-            </Link>
-          ) : undefined
-        }
-      />
+      <PageHeader title={TITLE} subtitle={SUBTITLE} />
       {view.demo ? <DemoBanner source={view.matrix.model} /> : null}
       <EventTabs basePath="/operacion/abastecimiento" events={view.events} current={view.event} />
       <Kpis
@@ -89,94 +83,12 @@ export default async function AbastecimientoPage({ searchParams }: { searchParam
         ]}
       />
 
-      <Card title="Órdenes por entregable">
-        <div className="overflow-x-auto">
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th scope="col">Ítem</th>
-                <th scope="col">Producto</th>
-                <th scope="col">Proveedor</th>
-                <th scope="col">Orden</th>
-                <th scope="col">R. de compra</th>
-                <th scope="col">R. de pago</th>
-                <th scope="col" className="num">
-                  Costo
-                </th>
-                <th scope="col" className="num">
-                  Pagado
-                </th>
-                <th scope="col" className="num">
-                  Saldo
-                </th>
-                <th scope="col">Estado</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((item) => {
-                const [label, tone] = ITEM_PAYMENT_STATUS[item.paymentStatus];
-                const ordered = item.orderCode !== null;
-                return (
-                  <tr key={item.id}>
-                    <td>
-                      <b className="font-semibold tabular-nums">{item.code}</b>
-                    </td>
-                    <td>
-                      {item.eventId ? (item.subproducto ?? item.producto) : item.producto}
-                      {item.eventId && item.subproducto ? <small>{item.producto}</small> : null}
-                    </td>
-                    <td>
-                      <SupplierName name={item.supplierName} kind={item.supplierKind} />
-                    </td>
-                    <OrderCells
-                      itemId={item.id}
-                      itemLabel={item.code}
-                      orderId={item.orderId}
-                      orders={orderOptions}
-                      lineVersion={item.lineVersion}
-                      amount={item.orderAmount}
-                      paidText={money(item.paidAmount)}
-                      plannedCostText={money(item.plannedCost)}
-                      balanceText={money(ordered ? item.balance : item.plannedCost)}
-                      paymentWorkerId={item.paymentWorkerId}
-                      paymentWorkerName={item.paymentWorkerName}
-                      workers={workerOptions}
-                      buyerName={item.workerName}
-                      currencySymbol={symbol}
-                      status={<Pill tone={tone}>{label}</Pill>}
-                    />
-                  </tr>
-                );
-              })}
-            </tbody>
-            <tfoot>
-              <tr className="bg-bg font-semibold">
-                <td className="border-t border-line2" colSpan={6}>
-                  Total
-                </td>
-                <td className="num border-t border-line2">{money(committedTotal)}</td>
-                <td className="num border-t border-line2">{money(totals.paidAmount)}</td>
-                <td className="num border-t border-line2">{money(totals.outstandingAmount)}</td>
-                <td className="border-t border-line2" />
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-        {canWrite ? <NewOrderForm projectId={project.id} /> : null}
-        {emptyOrders.length > 0 ? (
-          <p className="border-t border-line px-4 py-2.5 text-[0.71875rem] text-mut">
-            {emptyOrders.length === 1 ? 'Orden sin ítems todavía: ' : 'Órdenes sin ítems todavía: '}
-            <b className="font-semibold text-ink2">{emptyOrders.join(', ')}</b>
-          </p>
-        ) : null}
-      </Card>
-
       <Card
         title="Pagos registrados"
         actions={
           canWrite && orders.length > 0 ? (
-            <Link href="/operacion/abastecimiento/pagos/nuevo" className="btn">
-              + Pago
+            <Link href="/operacion/abastecimiento/pagos/nuevo" className="btn btn-p">
+              Registrar pago
             </Link>
           ) : undefined
         }
@@ -188,7 +100,7 @@ export default async function AbastecimientoPage({ searchParams }: { searchParam
                 ? 'Todavía no hay pagos en este proyecto.'
                 : orders.length > 0
                   ? 'Registra el primer pago contra una orden.'
-                  : 'Crea primero una orden de compra.'}
+                  : 'Crea primero una orden de compra (abajo).'}
             </p>
           </EmptyState>
         ) : (
@@ -269,6 +181,93 @@ export default async function AbastecimientoPage({ searchParams }: { searchParam
             </table>
           </div>
         )}
+        {canWrite ? <NewOrderForm projectId={project.id} /> : null}
+        {emptyOrders.length > 0 ? (
+          <p className="border-t border-line px-4 py-2.5 text-[0.71875rem] text-mut">
+            {emptyOrders.length === 1 ? 'Orden sin ítems todavía: ' : 'Órdenes sin ítems todavía: '}
+            <b className="font-semibold text-ink2">{emptyOrders.join(', ')}</b>
+          </p>
+        ) : null}
+      </Card>
+
+      <Card title="Órdenes por entregable">
+        <div className="overflow-x-auto">
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th scope="col">Ítem</th>
+                <th scope="col">Producto</th>
+                <th scope="col">Proveedor</th>
+                <th scope="col">Orden</th>
+                <th scope="col">R. de compra</th>
+                <th scope="col">R. de pago</th>
+                <th scope="col" className="num">
+                  Costo
+                </th>
+                <th scope="col" className="num">
+                  Pagado
+                </th>
+                <th scope="col" className="num">
+                  Saldo
+                </th>
+                <th scope="col">Estado</th>
+                <th scope="col">Comprobante</th>
+                <th scope="col">Link de pago</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => {
+                const [label, tone] = ITEM_PAYMENT_STATUS[item.paymentStatus];
+                const ordered = item.orderCode !== null;
+                return (
+                  <tr key={item.id}>
+                    <td>
+                      <b className="font-semibold tabular-nums">{item.code}</b>
+                    </td>
+                    <td>
+                      {item.eventId ? (item.subproducto ?? item.producto) : item.producto}
+                      {item.eventId && item.subproducto ? <small>{item.producto}</small> : null}
+                    </td>
+                    <td>
+                      <SupplierName name={item.supplierName} kind={item.supplierKind} />
+                    </td>
+                    <td className="tabular-nums">{item.orderCode ?? <span className="text-mut">Sin orden</span>}</td>
+                    <td>{item.workerName ?? <span className="text-mut">—</span>}</td>
+                    <td>{ordered ? (item.paymentWorkerName ?? <span className="text-mut">Sin asignar</span>) : <span className="text-mut">—</span>}</td>
+                    <td className="num">{ordered ? money(item.orderAmount) : money(item.plannedCost)}</td>
+                    <td className="num">{ordered ? money(item.paidAmount) : <span className="text-mut">—</span>}</td>
+                    <td className="num">{money(ordered ? item.balance : item.plannedCost)}</td>
+                    <td>
+                      <Pill tone={tone}>{label}</Pill>
+                    </td>
+                    <td>
+                      <PaymentReceiptCell
+                        itemId={item.id}
+                        itemLabel={item.code}
+                        receipts={receiptsByItem.get(item.id) ?? []}
+                        maxBytes={maxBytes}
+                        canEdit={canWrite}
+                      />
+                    </td>
+                    {/* El link de pago todavía no existe (parte AB1): la columna queda vacía. */}
+                    <td className="text-mut">—</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr className="bg-bg font-semibold">
+                <td className="border-t border-line2" colSpan={6}>
+                  Total
+                </td>
+                <td className="num border-t border-line2">{money(committedTotal)}</td>
+                <td className="num border-t border-line2">{money(totals.paidAmount)}</td>
+                <td className="num border-t border-line2">{money(totals.outstandingAmount)}</td>
+                <td className="border-t border-line2" colSpan={3} />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
       </Card>
 
       {manualPaid ? (
@@ -278,10 +277,10 @@ export default async function AbastecimientoPage({ searchParams }: { searchParam
         </Note>
       ) : null}
       <Note>
-        Lo pagado de cada ítem ya no se escribe: es la suma de lo que le reparten los pagos. Para cambiarlo, registra un pago o edita el
-        reparto de uno existente. Orden, responsable de pago y costo se guardan al cambiarlos (el costo, al salir del campo o con Enter). A
-        un ítem no se le puede pagar más que su costo: primero sube el costo. Un ítem con pagos no se puede quitar ni cambiar de orden, y un
-        pago repartido no cambia de orden, hasta quitar el reparto.
+        «Órdenes por entregable» solo refleja los pagos: la orden y el costo de cada producto se eligen al registrar un pago (puede ser un
+        anticipo) y lo pagado es la suma de lo que le reparten los pagos. A un ítem no se le puede pagar más que su costo: súbelo en el
+        registro del pago. Un ítem con pagos no cambia de orden. En «Comprobante» se sube la foto de cada pago del ítem; el link de pago se
+        llenará cuando exista.
       </Note>
     </>
   );

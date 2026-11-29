@@ -6,7 +6,7 @@ import { Card, PageHeader } from '@/components/ui';
 import { requirePageUser } from '@/server/auth';
 import { getCurrentProject } from '@/server/current-project';
 import { db } from '@/server/db';
-import { loadMatrixView } from '@/server/matrix';
+import { ALL_EVENTS, loadMatrixView, paymentCandidates } from '@/server/matrix';
 
 export const metadata: Metadata = { title: 'Registrar pago' };
 
@@ -17,7 +17,7 @@ export default async function NuevoPagoPage() {
   const [orders, lines, view] = await Promise.all([
     listPurchaseOrders(db(), project.id),
     listOrderLines(db(), project.id),
-    loadMatrixView(project.id),
+    loadMatrixView(project.id, undefined, ALL_EVENTS),
   ]);
   if (orders.length === 0) redirect('/operacion/abastecimiento');
 
@@ -35,6 +35,7 @@ export default async function NuevoPagoPage() {
             amount: line.amount,
             paidByOthers: line.paidAmount,
           }))}
+          candidates={paymentCandidates(view)}
           currency={project.currency}
         />
       </Card>

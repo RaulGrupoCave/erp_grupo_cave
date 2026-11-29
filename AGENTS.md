@@ -63,6 +63,7 @@ Mientras no haya clave de API, el usuario pidió seguir avanzando con los datos 
 - El archivo con esos datos (nombres de personas y montos) no se versiona; el script sí.
 - Planificación, Abastecimiento y Ejecución leen de la base y los indicadores se calculan siempre a partir de las filas guardadas; no se guardan totales literales del prototipo.
 - **Edición desde las pantallas (decisión del usuario, 2026-11-27):** responsable por ítem; proveedor, costo y contrato por ítem; catálogo mínimo de proveedores; estados de actividades, de montaje y del checklist previo; órdenes y pagos. Lo pagado por ítem no se escribe: es la suma de lo que los pagos reparten entre los ítems de su orden (decisión del usuario, 2026-11-27; `PLAN.md`, «reparto de pagos»). Un pago puede quedar repartido solo en parte, a un ítem no se le paga más que su costo (primero se sube el costo) y un pago o un ítem con reparto no cambia de orden. Cada cambio se valida en el servidor, usa control de versión y queda en el historial (`audit_log`) con el usuario que lo hizo.
+- **Abastecimiento (decisión del usuario, 2026-11-29; `PLAN.md`, parte AB1):** primero los pagos registrados y la creación de órdenes; la orden y el producto se eligen en el registro del pago, con el costo del ítem en la orden escrito a mano (un pago puede ser un anticipo). «Órdenes por entregable» es de solo lectura y refleja los pagos: un ítem que se queda sin pagos sale de la orden. Por ítem se suben fotografías del comprobante de pago (`item_payment_receipts`, solo quien edita Abastecimiento; contabilidad las ve) y hay una columna «Link de pago», vacía hasta que exista.
 - Desde Ejecución se pueden **subir, ver y eliminar fotografías por ítem** (adelanto parcial de la Fase 7). Las fotografías del prototipo no existen como archivos y no se fabrican.
 - El modelo de órdenes, pagos y costos es provisional y se rediseña en la Fase 6.
 
@@ -228,7 +229,7 @@ La interfaz reproduce el estilo del prototipo `CAVE-ERP-v3`. Se toma su diseño,
 
 ### Modelo de datos
 
-Migraciones `0001`–`0013` aplicadas en `erp` y `erp_test`. `0001`–`0005` (subfase 1.1) crearon `clients`, `events`, `tdr_documents`, `tdr_extractions` y `tdr_items`; `0006` aplicó la terminología de §1 (renombró `events` a `projects` y añadió empresas, trabajadores y responsables). Las migraciones aplicadas no se editan: todo cambio va en una migración nueva.
+Migraciones `0001`–`0014` aplicadas en `erp`, `erp_test` y Supabase (esquema `erp`). `0001`–`0005` (subfase 1.1) crearon `clients`, `events`, `tdr_documents`, `tdr_extractions` y `tdr_items`; `0006` aplicó la terminología de §1 (renombró `events` a `projects` y añadió empresas, trabajadores y responsables). Las migraciones aplicadas no se editan: todo cambio va en una migración nueva.
 
 | Entidad | Responsabilidad | Estado |
 | --- | --- | --- |
@@ -250,6 +251,8 @@ La migración `0009` (§2, «Usuarios y permisos») añade `app_users` (usuarios
 La migración `0010` (etapa D) impide confirmar una matriz vacía o una segunda matriz confirmada en el mismo proyecto, porque Planificación, Abastecimiento y Ejecución cuelgan de la matriz confirmada del proyecto.
 
 La migración `0013` añade el trigger `app_users_create_link`: al crear un usuario sin vínculo, crea con su nombre un proveedor (rol proveedor) o un trabajador (los demás roles); con un vínculo elegido no crea nada, y solo actúa en el alta.
+
+La migración `0014` (§2, Abastecimiento) añade `item_payment_receipts`: fotografías de comprobantes de pago por ítem, separadas de `item_evidences` (que ve el empleado de campo); el archivo va en el bucket privado de evidencias, carpeta `comprobantes/`.
 
 La migración `0011` (§2, «Proyectos con varios eventos») añade `project_events` (eventos de un proyecto, con nombre único por proyecto y el texto de sus fechas), las columnas opcionales `tdr_items.event_id` (un trigger exige que el evento sea del mismo proyecto), `tdr_ref`, `producto_codigo`, `producto_descripcion` y `categoria`, `item_plans.unit_price`, `advance_1` y `advance_2`, e `item_execution.operational_status`. En una matriz cargada desde Excel, `rubro` y `producto` llevan el mismo valor (el producto del TDR) y `subproducto` el requerimiento.
 
