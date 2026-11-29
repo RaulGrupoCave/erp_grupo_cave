@@ -14,3 +14,9 @@ export function matrixPdfHref(projectId: string, eventId: string | null): string
 export function canSeeItemCosts(role: UserRole): boolean {
   return can(role, 'items.plan_cost') || can(role, 'procurement.read');
 }
+
+/** Dirección del «Generar informe» de Ejecución: PDF con las fotografías (PLAN.md, parte E1). */
+export function executionReportHref(projectId: string, eventId: string | null): string {
+  const base = `/api/proyectos/${projectId}/informe-ejecucion`;
+  return eventId ? `${base}?evento=${encodeURIComponent(eventId)}` : base;
+}

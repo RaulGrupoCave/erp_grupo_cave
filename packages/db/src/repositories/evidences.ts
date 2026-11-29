@@ -55,6 +55,20 @@ export async function getEvidenceFile(db: Queryable, id: string): Promise<Eviden
   return rows[0] ?? null;
 }
 
+/**
+ * Fotografías de varios ítems con la referencia a su archivo, en orden de carga (de la más
+ * antigua a la más reciente). Solo para el servidor: informe de Ejecución (PLAN.md, parte E1).
+ */
+export async function listEvidenceFilesForItems(db: Queryable, itemIds: readonly string[]): Promise<EvidenceFile[]> {
+  if (itemIds.length === 0) return [];
+  const { rows } = await db.query<EvidenceFile>(
+    `SELECT ${COLUMNS}, e.storage_provider AS "storageProvider", e.storage_key AS "storageKey"
+       FROM ${FROM} WHERE e.tdr_item_id = ANY($1::uuid[]) ORDER BY e.tdr_item_id, e.uploaded_at, e.id`,
+    [itemIds],
+  );
+  return rows;
+}
+
 /** Busca la misma fotografía (mismo hash) ya cargada en el ítem. */
 export async function findEvidenceByHash(
   db: Queryable,

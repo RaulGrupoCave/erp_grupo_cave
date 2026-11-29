@@ -90,6 +90,7 @@ export {
 export {
   listItemEvidences,
   getEvidenceFile,
+  listEvidenceFilesForItems,
   findEvidenceByHash,
   createEvidence,
   deleteEvidence,

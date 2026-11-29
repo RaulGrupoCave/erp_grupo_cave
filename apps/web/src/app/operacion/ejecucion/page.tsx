@@ -8,6 +8,7 @@ import { DemoBanner, Kpis, ModuleEmpty, ProductCell, RowList, ScopeBanner, StepD
 import { Card, EmptyState, Note, PageHeader, Pill } from '@/components/ui';
 import { formatDateTime } from '@/lib/format';
 import { CHECK_RESULT, ITEM_PAYMENT_STATUS } from '@/lib/labels';
+import { executionReportHref } from '@/lib/matrix-pdf';
 import { can } from '@/domain/access/permissions';
 import { requirePageUser } from '@/server/auth';
 import { getCurrentProject } from '@/server/current-project';
@@ -49,7 +50,23 @@ export default async function EjecucionPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
-      <PageHeader title={TITLE} subtitle={SUBTITLE} />
+      <PageHeader
+        title={TITLE}
+        subtitle={SUBTITLE}
+        actions={
+          can(user.role, 'evidence.read') ? (
+            // Descarga directa: el servidor arma el PDF con los ítems que el usuario ve y sus fotografías.
+            <a
+              href={executionReportHref(project.id, view.event?.id ?? null)}
+              className="btn btn-p"
+              download
+              title={`${view.scoped ? 'Informe con tus ítems' : 'Informe con todos los ítems'}${view.event ? ` de ${view.event.name}` : ''} y sus fotografías`}
+            >
+              Generar informe
+            </a>
+          ) : undefined
+        }
+      />
       {view.demo ? <DemoBanner source={view.matrix.model} /> : null}
       {view.scoped ? <ScopeBanner count={items.length} /> : null}
       <EventTabs basePath="/operacion/ejecucion" events={view.events} current={view.event} />
@@ -95,7 +112,7 @@ export default async function EjecucionPage({ searchParams }: { searchParams: Pr
               <p>{view.scoped ? 'No tienes ítems a tu cargo en este evento. Prueba con otro evento.' : 'Este evento todavía no tiene ítems.'}</p>
             </EmptyState>
           ) : (
-            <EventChecklist items={items} canUpload={canUpload} />
+            <EventChecklist items={items} canUpload={canUpload} showPayments={showPayments} />
           )
         ) : (
         <div className="overflow-x-auto">

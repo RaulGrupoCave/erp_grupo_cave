@@ -52,6 +52,11 @@ export function matrixPdfInput(
 
 /** Nombre del archivo descargado: «Matriz - Proyecto - Evento.pdf», sin caracteres de ruta. */
 export function matrixPdfFilename(projectName: string, eventName: string | null): string {
-  const base = ['Matriz', projectName, eventName].filter(Boolean).join(' - ');
+  return safePdfFilename(['Matriz', projectName, eventName]);
+}
+
+/** «Parte - Parte - Parte.pdf», sin caracteres que no admite un nombre de archivo. */
+export function safePdfFilename(parts: readonly (string | null)[]): string {
+  const base = parts.filter(Boolean).join(' - ');
   return `${base.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)}.pdf`;
 }

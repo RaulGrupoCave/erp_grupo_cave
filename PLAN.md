@@ -8,6 +8,7 @@
 | Adaptador de IA (etapa C, subfase 1.3) | **Pendiente:** falta que el usuario elija proveedor y tenga clave de API |
 | Etapa D (subfase 1.4): matriz editable y confirmación | **Completado (2026-11-27)**; pendiente la revisión del usuario. Resultado abajo; retirar tras la revisión |
 | Catálogos en Administración y alta automática de trabajador/proveedor (parte A) | **Completado en local (2026-11-28)**; probado por el usuario; `0013` aplicada en `erp`, `erp_test` y Supabase (2026-11-28). Resultado abajo |
+| Ejecución: «Generar informe» en PDF con las fotografías de cada ítem (parte E1) | **Completado en local (2026-11-29)**; aprobado con E1-D1 = sharp, E1-D2 = todos los ítems, E1-D3 = por evento, E1-D4 = quien tiene `evidence.read`, E1-D5 = sin costos. Resultado abajo |
 | Abastecimiento: pagos primero, orden e ítem desde el pago, foto del comprobante y link de pago (parte AB1) | **Completado en local (2026-11-29)**; aprobado con AB-D1 = todos los ítems, de solo lectura; AB-D2 = costo escrito en el pago (anticipos); AB-D3 = foto y link por ítem. `0014` en `erp`, `erp_test` y Supabase (2026-11-29). Resultado abajo |
 | Planificación: columna Días y sin Contrato (parte P1) | **Completado en local (2026-11-29)**; aprobado. Resultado abajo |
 | Requerimiento: P. unit y Subtotal editables (parte R3) | **Completado en local (2026-11-29)**; R3-D1 = se recalcula, R3-D2 = contabilidad también cambia el proveedor. Resultado abajo |
@@ -31,6 +32,38 @@ Cada punto necesita su propio plan y aprobación.
 Las tareas completadas (usuarios y permisos, control de campo en Ejecución, reparto de pagos, demostración y fotografías, etapas A–C de Requerimiento, subfase 1.1) se retiraron de este archivo. Sus decisiones vigentes están en `AGENTS.md`, su estado en `MEMORY.md` y su detalle en el historial de Git.
 
 ---
+
+## Tarea propuesta: «Generar informe» con fotografías en Ejecución (parte E1, 2026-11-29)
+
+**Estado:** completado en local el 2026-11-29. Aprobado por el usuario con las recomendaciones E1-D1…E1-D4 y **E1-D5 = sin P. unit ni Subtotal**.
+
+**Resultado:** `server/pdf/execution-report.ts` (tabla Ítem, Subproducto, Días, Cant., Responsable, Fotografías; fotos apiladas a 222 pt de ancho y 165 pt de alto máximo, fila que sigue en otra página con «(continúa)»), `report-images.ts` (`sharp` 0.35.5 como dependencia directa: JPEG ≤ 1200 px, calidad 75, orientación de la cámara, sin EXIF; 4 a la vez; foto ilegible = «Fotografía no disponible»), `execution-report-data.ts`, ruta `GET /api/proyectos/[id]/informe-ejecucion?evento=` (`evidence.read` con `projectId`), `listEvidenceFilesForItems` en `@erp/db`, botón «Generar informe» en el encabezado de Ejecución y `safePdfFilename` compartido con el PDF de la matriz. Pruebas: 175 de `web` (8 nuevas: WebP→JPEG, foto que falla, PDF con imágenes, continuación, ítem sin fotos, datos sin proveedor ni costos), typecheck, lint de `src` (2 avisos previos en `inline.tsx`) y build. En `web-verificacion`: el botón descarga `application/pdf` en «PRUEBA etapa D» (sin fotos) y en «Prueba 1» (1 foto PNG, 90 KB); un PDF de muestra con fotos sintéticas se revisó visualmente. No probado: un evento real con muchas fotos (tiempo y tamaño en Netlify) ni con Supabase Storage. `listEvidenceFilesForItems` no tiene prueba propia en `@erp/db`.
+
+**E2 (pedido del usuario, 2026-11-29): estado de pago en Ejecución.** El checklist por evento muestra «Pago · …» con el mismo estado de Abastecimiento (`ITEM_PAYMENT_STATUS`: Pendiente = sin orden, Sin pagar, Anticipo, Pagado); la tabla sin eventos ya tenía la columna. El PDF añade la columna «Estado de pago» entre Responsable y Fotografías, con los colores de las etiquetas. Como en pantalla, solo la ven quienes leen Abastecimiento (`procurement.read`: superusuario y contabilidad); el empleado de campo no la ve (AGENTS.md §2). Pruebas: 176 de `web`, typecheck, lint y build; en `web-verificacion`, Quito de Graduaciones UNEMI muestra el estado en sus 187 ítems y su informe se genera en ~1 s (sin fotos todavía).
+
+**Objetivo:** en Operación › Ejecución, un botón «Generar informe» que descarga un PDF con cada ítem del evento elegido y las fotografías que se le subieron. Es un documento interno (adelanto parcial de la Fase 7): no se publica al cliente ni tiene revisión o aprobación.
+
+**Contenido propuesto del PDF** (corregido por el usuario el 2026-11-29: tabla como la de Requerimiento, sin Proveedor y con las fotos en una columna final, una debajo de otra):
+- A4 horizontal, mismo estilo y encabezado que el PDF de Requerimiento: «INFORME DE EJECUCIÓN · EVENTO», proyecto, contratante, código de proceso, fechas del evento, alcance («Todos los ítems» o «Ítems asignados a …») y aviso de demostración si corresponde.
+- Tabla agrupada por producto con las columnas de Requerimiento **sin Proveedor**: Ítem, Subproducto / requerimiento (con descripción y observaciones), Días, Cant., P. unit y Subtotal (según E1-D5), Responsable y, al final, **Fotografías**.
+- En la columna Fotografías, las imágenes del ítem van **una debajo de otra**, a todo el ancho de la columna (~200 pt), cada una con su descripción, fecha y quién la subió en letra pequeña. La fila crece hasta la última foto; si no cabe en la página, la fila sigue en la siguiente con «(continúa)». Un ítem sin fotos dice «Sin fotografías».
+- Pie con el total de ítems y de fotografías, fecha, usuario y número de página.
+
+**Pasos:**
+1. `apps/web/src/server/pdf/execution-report.ts` (dibujo con pdfkit) y `execution-report-data.ts` (datos a partir de `loadMatrixView` y `listItemEvidences`).
+2. Lectura de cada archivo con `fileStorage().read(...)` (local y Supabase), con límite de concurrencia; una foto ilegible o ausente se marca «Fotografía no disponible» y no detiene el informe.
+3. Ruta `GET /api/proyectos/[id]/informe-ejecucion?evento=` con `authorize('evidence.read', { projectId })`, alcance del usuario (el empleado de campo solo sus ítems) y `Cache-Control: private, no-store`. Es una lectura: no va a `audit_log`.
+4. Botón «Generar informe» en el encabezado de Ejecución (descarga directa, como «Descargar PDF»), visible a quien tiene `evidence.read`.
+5. Pruebas: datos del informe (agrupación, alcance, ítem sin fotos, foto faltante), PDF válido con imagen JPEG/PNG/WebP, cobertura de `authorize`. Typecheck, lint de `src`, build y prueba en `web-verificacion`.
+
+**Decisiones pendientes:**
+- **E1-D1 — fotografías WebP y tamaño (recomendado: `sharp`).** pdfkit solo acepta JPEG y PNG, y la app admite WebP. Además, las fotos del celular pesan 3–6 MB: sin reducirlas, un evento con cientos de fotos da un PDF de cientos de MB. Propuesta: añadir `sharp` como dependencia directa de `apps/web` (ya está instalado como dependencia opcional de Next 16, versión 0.35.5; mantenido, sin servicios externos) para convertir a JPEG de ~1200 px de lado y calidad 75 (~150–250 KB por foto) y respetar la orientación de la cámara. Alternativa sin dependencia: incrustar solo JPEG/PNG tal cual y marcar las WebP como «formato no incluido» (PDF muy pesado).
+- **E1-D2 — ítems sin fotografía (recomendado: incluirlos).** Incluir todos los ítems del evento, con «Sin fotografías» cuando falten, para ver lo pendiente. Alternativa: solo los ítems con fotos.
+- **E1-D3 — alcance (recomendado: un evento).** El informe es del evento elegido en las pestañas, igual que «Descargar PDF». Un informe de todo el proyecto (593 ítems) se deja para después.
+- **E1-D4 — quién lo genera (recomendado: todos los que ven Ejecución con `evidence.read`).** Superusuario y contabilidad: todos los ítems; empleado de campo: los suyos.
+- **E1-D5 — P. unit y Subtotal.** Mostrarlos como en Requerimiento (solo a quien puede ver costos, `canSeeItemCosts`) o quitarlos porque es un informe de cumplimiento.
+
+**Riesgos:** tiempo y memoria al generar con muchas fotos (se lee y reduce una a una, con concurrencia acotada); en Netlify las funciones tienen límites de duración y de tamaño de respuesta (unos 6 MB sin streaming), así que un evento con muchas fotos podría no descargarse una vez publicado: se mide en local y, si hace falta, se propone después generar el PDF en segundo plano y guardarlo en el almacenamiento privado. Las fotos conservan su contenido; al reducirlas con `sharp` se descartan los metadatos EXIF (incluida la ubicación), lo que conviene para un documento que se comparte.
 
 ## Tarea propuesta: Abastecimiento con los pagos primero (parte AB1, 2026-11-29)
 
