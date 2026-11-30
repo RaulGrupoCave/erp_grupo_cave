@@ -8,11 +8,14 @@
  * Las migraciones "down" contienen DROP y no se exponen aquí a propósito: requieren
  * autorización expresa y ejecutarse manualmente con el CLI de node-pg-migrate.
  */
-import { readdir } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { runner } from 'node-pg-migrate';
 import { createPool, loadDbConfig, summarizeConnection, type DbTarget } from '../src/index.ts';
+import { backupDatabase } from './backup/database.ts';
+import { copyName, MANIFEST_FILE, resolveBackupDir } from './backup/lib.ts';
 
 const MIGRATIONS_DIR = fileURLToPath(new URL('../migrations', import.meta.url));
 const MIGRATIONS_TABLE = 'pgmigrations';
@@ -25,8 +28,23 @@ async function listMigrationFiles(): Promise<string[]> {
     .sort();
 }
 
+/**
+ * Antes de migrar producción se guarda un volcado del esquema (PLAN.md, S8-6) en
+ * BACKUP_DIR/antes-de-migrar o, si no hay carpeta de respaldos, en dumps/ (ignorado por Git).
+ */
+async function backupBeforeMigrating(config: ReturnType<typeof loadDbConfig>): Promise<void> {
+  const root = resolveBackupDir(undefined) ?? fileURLToPath(new URL('../../../dumps', import.meta.url));
+  const folder = path.join(root, 'antes-de-migrar', copyName(new Date()));
+  await mkdir(folder, { recursive: true });
+  console.log(`\n[supabase] Respaldo previo del esquema "${config.schema}" en ${folder}...`);
+  const backup = await backupDatabase(config, folder);
+  await writeFile(path.join(folder, MANIFEST_FILE), `${JSON.stringify({ formato: 1, creado: new Date().toISOString(), motivo: 'antes de migrar', esquema: backup.schema, migraciones: backup.migrations, tablas: backup.tables, volcado: backup.dump, usuariosAuth: backup.authUsers }, null, 2)}\n`, 'utf8');
+  console.log(`[supabase] Respaldo listo (${backup.dump.bytes} bytes).`);
+}
+
 async function migrate(target: DbTarget): Promise<void> {
   const config = loadDbConfig(target);
+  if (target === 'supabase') await backupBeforeMigrating(config);
   console.log(`\n[${target}] Aplicando migraciones en el esquema "${config.schema}"...`);
   const applied = await runner({
     databaseUrl: config.sslCa

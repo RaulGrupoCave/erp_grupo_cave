@@ -407,12 +407,12 @@ El resultado de la IA, sea cual sea el proveedor, es una propuesta de extracció
 - Evitar archivos huérfanos: considerar compensación y limpieza cuando falle una operación que combina base de datos y almacenamiento.
 - Diseñar el almacenamiento de modo que posteriormente se puedan adjuntar fotografías a proyectos, requerimientos, pagos y reportes. No implementar todavía estos módulos durante Fase 1.
 - Prever identificadores estables generables en el cliente, claves de idempotencia, versiones de registros y almacenamiento privado para incorporar sincronización offline en Fase 8. Evaluar desde la arquitectura el soporte real en los dispositivos objetivo; no introducir una implementación offline anticipada.
-- Los respaldos de PostgreSQL no sustituyen los respaldos de archivos. Definir una estrategia independiente antes de producción.
+- Los respaldos de PostgreSQL no sustituyen los respaldos de archivos. Estrategia vigente (parte S8): copia semanal de la base y de Storage fuera de Supabase con `pnpm backup`, restauración de prueba con `pnpm db:restore:check` y volcado automático antes de `db:migrate:supabase`; ver `docs/RESPALDOS.md`.
 
 ## 10. Seguridad y configuración
 
 - Mantener secretos únicamente en el backend o en un gestor de secretos. Excluir `.env`, archivos privados, dumps reales y documentos de clientes del control de versiones.
-- Mantener `.env.example` sin valores sensibles. Variables vigentes: `DATABASE_URL`, `DATABASE_SCHEMA`, `TEST_DATABASE_SCHEMA`, proveedor y modelo de IA (`AI_PROVIDER`, `AI_MODEL`), una clave por proveedor habilitado (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`), límites de IA, configuración del almacenamiento local y `AUTH_PROVIDER` (`dev` por omisión).
+- Mantener `.env.example` sin valores sensibles. Variables vigentes: `DATABASE_URL`, `DATABASE_SCHEMA`, `TEST_DATABASE_SCHEMA`, proveedor y modelo de IA (`AI_PROVIDER`, `AI_MODEL`), una clave por proveedor habilitado (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY`), límites de IA, configuración del almacenamiento local, `AUTH_PROVIDER` (`dev` por omisión) y los respaldos (`BACKUP_DIR`, `BACKUP_KEEP_WEEKLY`, `BACKUP_KEEP_MONTHLY`, `PG_BIN_DIR`).
 - No usar claves de producción en el entorno local. No exponer credenciales de PostgreSQL, de ningún proveedor de IA ni claves privilegiadas de Supabase al frontend.
 - Validar datos en el servidor y utilizar consultas parametrizadas o un ORM con parámetros seguros.
 - Definir autenticación y autorización antes de permitir uso multiusuario o exposición externa. Aplicar mínimo privilegio y validar acceso a la empresa, contratante, proyecto y documento en cada operación pertinente.

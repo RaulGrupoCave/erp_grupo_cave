@@ -18,7 +18,9 @@
     "db:assign:all": "node --env-file=../../.env scripts/assign-all.ts",
     "db:migrate:supabase": "node --env-file=../../.env scripts/migrate.ts --target=supabase",
     "db:status:supabase": "node --env-file=../../.env scripts/migrate.ts --status --target=supabase",
-    "db:supabase:setup": "node --env-file=../../.env scripts/supabase-setup.ts"
+    "db:supabase:setup": "node --env-file=../../.env scripts/supabase-setup.ts",
+    "backup": "node --env-file=../../.env scripts/backup/backup.ts",
+    "db:restore:check": "node --env-file=../../.env scripts/backup/restore-check.ts"
   },
   "dependencies": {
     "node-pg-migrate": "^9.0.0",

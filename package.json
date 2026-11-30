@@ -27,6 +27,8 @@
     "db:status:supabase": "pnpm --filter @erp/db run db:status:supabase",
     "db:supabase:setup": "pnpm --filter @erp/db run db:supabase:setup",
     "db:supabase:admin": "pnpm --filter web run db:supabase:admin",
-    "db:supabase:storage": "pnpm --filter web run db:supabase:storage"
+    "db:supabase:storage": "pnpm --filter web run db:supabase:storage",
+    "backup": "pnpm --filter @erp/db run backup",
+    "db:restore:check": "pnpm --filter @erp/db run db:restore:check"
   }
 }
