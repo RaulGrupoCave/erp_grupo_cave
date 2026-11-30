@@ -508,7 +508,7 @@ export function MountSelect({
       value={status}
       options={MOUNT_OPTIONS}
       permission="mount.update"
-      className="!min-w-31"
+      className="min-w-31!"
       onSave={(value) => updateMountStatus({ itemId, version: version === null ? '' : String(version), value })}
     />
   );
@@ -544,7 +544,7 @@ export function OperationalSelect({
       value={status}
       options={OPERATIONAL_OPTIONS}
       permission="mount.update"
-      className={`!min-w-29.5 ${status === 'ready' ? '!border-ok !text-ok' : status === 'in_progress' ? '!border-bl !text-bl' : ''}`}
+      className={`min-w-29.5! ${status === 'ready' ? 'border-ok! text-ok!' : status === 'in_progress' ? 'border-bl! text-bl!' : ''}`}
       onSave={(value) => updateOperationalStatus({ itemId, version: version === null ? '' : String(version), value })}
     />
   );
@@ -572,7 +572,7 @@ export function CheckResultSelect({
       value={result}
       options={CHECK_OPTIONS}
       permission="checks.update"
-      className="!min-w-29"
+      className="min-w-29!"
       onSave={(value) => updateCheckResult({ id, version: String(version), value })}
     />
   );
