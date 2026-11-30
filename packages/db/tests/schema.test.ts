@@ -169,6 +169,7 @@ describe('estructura', () => {
       'check_payment_allocated',
       'check_payment_allocation',
       'check_project_ficha_extraction',
+      'check_row_event_project',
       'create_app_user_link',
       'protect_tdr_extraction',
       'protect_tdr_items',

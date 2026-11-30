@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { listPreEventChecks, MOUNT_STATUSES } from '@erp/db';
+import { listPreEventChecks, listWorkers, MOUNT_STATUSES } from '@erp/db';
 import { EventChecklist } from '@/components/operacion/event-checklist';
 import { EventTabs } from '@/components/operacion/events';
 import { CheckResultSelect, MountSelect } from '@/components/operacion/inline';
+import { CheckQuickAdd, CheckRowActions, CopyChecksForm } from '@/components/operacion/schedule';
 import { DemoBanner, Kpis, ModuleEmpty, ProductCell, RowList, ScopeBanner, StepDots } from '@/components/operacion/shared';
 import { Card, EmptyState, Note, PageHeader, Pill } from '@/components/ui';
 import { formatDateTime } from '@/lib/format';
@@ -40,7 +41,16 @@ export default async function EjecucionPage({ searchParams }: { searchParams: Pr
   if (!view) return <ModuleEmpty title={TITLE} subtitle={SUBTITLE} reason="matrix" canCreate={canCreate} />;
 
   // Con alcance (campo), solo los controles previos que tiene a cargo.
-  const checks = (await listPreEventChecks(db(), project.id)).filter((check) => !view.scoped || check.workerId === user.workerId);
+  // Con eventos: los de la pestaña elegida y los de todo el proyecto (migración 0016).
+  const checks = (await listPreEventChecks(db(), project.id, view.event?.id)).filter(
+    (check) => !view.scoped || check.workerId === user.workerId,
+  );
+  // Alta, edición, orden, copia y baja de controles: solo superusuario (PLAN.md, parte O1).
+  const canManageChecks = can(user.role, 'checks.manage');
+  const workerOptions = canManageChecks
+    ? (await listWorkers(db(), { onlyActive: true })).map((worker) => ({ id: worker.id, name: worker.fullName }))
+    : [];
+  const eventQuery = view.event ? `?evento=${view.event.id}` : '';
   const { items, totals } = view;
   // Proyecto con eventos (migración 0011): checklist por evento, usable desde el celular.
   const byEvent = view.events.length > 0;
@@ -184,29 +194,63 @@ export default async function EjecucionPage({ searchParams }: { searchParams: Pr
         )}
       </Card>
 
-      <Card title="Checklist previo al evento">
+      <Card title={`Checklist previo al evento${view.event ? ` · ${view.event.name}` : ''}`}>
         {checks.length === 0 ? (
-          <EmptyState icon="◷" title="Sin controles previos" />
+          <EmptyState icon="◷" title="Sin controles previos">
+            {canManageChecks ? <p>Agrégalos abajo{view.event ? ' o cópialos de otro evento' : ''}.</p> : null}
+          </EmptyState>
         ) : (
           <RowList
             rows={checks.map((check) => {
               const [label, tone] = CHECK_RESULT[check.result];
+              // ↑ ↓ ordenan dentro de su lista: los de todo el proyecto, o los del evento.
+              const sameList = checks.filter((other) => other.eventId === check.eventId);
+              const position = sameList.indexOf(check);
               return {
                 key: check.id,
                 title: check.description,
-                detail: [check.workerName, check.dueAt ? formatDateTime(check.dueAt) : null].filter(Boolean).join(' · ') || undefined,
+                detail:
+                  [
+                    view.events.length > 0 && check.eventId === null ? 'Todo el proyecto' : null,
+                    check.workerName,
+                    check.dueAt ? formatDateTime(check.dueAt) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || undefined,
                 right: (
                   <div className="flex flex-none flex-wrap items-center justify-end gap-2">
                     <Pill tone={tone}>{label}</Pill>
                     <div>
                       <CheckResultSelect id={check.id} description={check.description} result={check.result} version={check.version} />
                     </div>
+                    {canManageChecks ? (
+                      <CheckRowActions
+                        id={check.id}
+                        version={check.version}
+                        description={check.description}
+                        editHref={`/operacion/ejecucion/controles/${check.id}/editar${eventQuery}`}
+                        first={position === 0}
+                        last={position === sameList.length - 1}
+                      />
+                    ) : null}
                   </div>
                 ),
               };
             })}
           />
         )}
+        {canManageChecks ? (
+          <>
+            <CheckQuickAdd projectId={project.id} eventId={view.event?.id ?? null} workers={workerOptions} />
+            {view.event ? (
+              <CopyChecksForm
+                projectId={project.id}
+                toEventId={view.event.id}
+                sources={view.events.filter((event) => event.id !== view.event?.id).map((event) => ({ id: event.id, name: event.name }))}
+              />
+            ) : null}
+          </>
+        ) : null}
       </Card>
 
       <Note>

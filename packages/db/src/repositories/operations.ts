@@ -26,10 +26,18 @@ export interface Activity {
   dependsOnName: string | null;
   /** Ítems vinculados, en el orden de la matriz. */
   itemIds: string[];
+  /** Evento de la actividad; null = de todo el proyecto (migración 0016). */
+  eventId: string | null;
+  eventName: string | null;
+  notes: string | null;
   version: number;
 }
 
-export async function listActivities(db: Queryable, projectId: string): Promise<Activity[]> {
+/**
+ * Actividades del proyecto. Con `eventId` solo las de ese evento y las de todo el proyecto; sin
+ * él, todas.
+ */
+export async function listActivities(db: Queryable, projectId: string, eventId?: string): Promise<Activity[]> {
   const { rows } = await db.query<Activity>(
     `SELECT a.id, a.name, a.worker_id AS "workerId", w.full_name AS "workerName", a.whole_team AS "wholeTeam",
             a.start_date AS "startDate", a.end_date AS "endDate", a.is_milestone AS "isMilestone", a.status,
@@ -37,13 +45,15 @@ export async function listActivities(db: Queryable, projectId: string): Promise<
             COALESCE((SELECT array_agg(ai.tdr_item_id ORDER BY i.item_number)
                         FROM activity_items ai
                         JOIN tdr_items i ON i.id = ai.tdr_item_id
-                       WHERE ai.activity_id = a.id), '{}') AS "itemIds", a.version
+                       WHERE ai.activity_id = a.id), '{}') AS "itemIds",
+            a.event_id AS "eventId", e.name AS "eventName", a.notes, a.version
        FROM activities a
        LEFT JOIN workers w ON w.id = a.worker_id
        LEFT JOIN activities dep ON dep.id = a.depends_on_activity_id
-      WHERE a.project_id = $1
+       LEFT JOIN project_events e ON e.id = a.event_id
+      WHERE a.project_id = $1 AND ($2::uuid IS NULL OR a.event_id IS NULL OR a.event_id = $2::uuid)
       ORDER BY a.start_date, a.sort_order, a.id`,
-    [projectId],
+    [projectId, eventId ?? null],
   );
   return rows;
 }
@@ -95,17 +105,23 @@ export interface PreEventCheck {
   workerName: string | null;
   dueAt: Date | null;
   result: CheckResult;
+  /** Evento del control; null = de todo el proyecto (migración 0016). */
+  eventId: string | null;
+  eventName: string | null;
   version: number;
 }
 
-export async function listPreEventChecks(db: Queryable, projectId: string): Promise<PreEventCheck[]> {
+/** Controles previos del proyecto. Con `eventId`, solo los de ese evento y los de todo el proyecto. */
+export async function listPreEventChecks(db: Queryable, projectId: string, eventId?: string): Promise<PreEventCheck[]> {
   const { rows } = await db.query<PreEventCheck>(
-    `SELECT c.id, c.description, c.worker_id AS "workerId", w.full_name AS "workerName", c.due_at AS "dueAt", c.result, c.version
+    `SELECT c.id, c.description, c.worker_id AS "workerId", w.full_name AS "workerName", c.due_at AS "dueAt", c.result,
+            c.event_id AS "eventId", e.name AS "eventName", c.version
        FROM pre_event_checks c
        LEFT JOIN workers w ON w.id = c.worker_id
-      WHERE c.project_id = $1
-      ORDER BY c.sort_order, c.id`,
-    [projectId],
+       LEFT JOIN project_events e ON e.id = c.event_id
+      WHERE c.project_id = $1 AND ($2::uuid IS NULL OR c.event_id IS NULL OR c.event_id = $2::uuid)
+      ORDER BY (c.event_id IS NOT NULL), c.sort_order, c.created_at, c.id`,
+    [projectId, eventId ?? null],
   );
   return rows;
 }

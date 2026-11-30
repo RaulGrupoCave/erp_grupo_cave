@@ -1,4 +1,12 @@
-import { BusinessRuleError, DbConfigError, DraftRuleError, getPgErrorCode, PgErrorCode, VersionConflictError } from '@erp/db';
+import {
+  BusinessRuleError,
+  DbConfigError,
+  DraftRuleError,
+  getPgErrorCode,
+  PgErrorCode,
+  ScheduleRuleError,
+  VersionConflictError,
+} from '@erp/db';
 import { RAISE_COST_FIRST } from '@/lib/constants';
 
 const UNIQUE_MESSAGES: Record<string, string> = {
@@ -37,6 +45,21 @@ export const DRAFT_MESSAGES: Record<DraftRuleError['code'], string> = {
   document_has_active_extraction: 'Este documento tiene un procesamiento en curso. Espera a que termine.',
 };
 
+/** Reglas del cronograma y del checklist previo (PLAN.md, parte O1). */
+export const SCHEDULE_MESSAGES: Record<ScheduleRuleError['code'], string> = {
+  event_not_in_project: 'Ese evento no es de este proyecto. Recarga la página.',
+  worker_inactive: 'Ese trabajador está desactivado y no puede ser responsable.',
+  team_with_worker: 'Elige un responsable o «Equipo completo», no ambos.',
+  dates_order: 'La fecha de fin no puede ser anterior a la de inicio.',
+  milestone_one_day: 'Un hito dura un solo día: su fin es su inicio.',
+  dependency_not_found: 'La actividad previa ya no existe o es de otro proyecto. Recarga la página.',
+  dependency_cycle: 'Esa dependencia forma un ciclo: una actividad terminaría dependiendo de sí misma.',
+  item_not_in_matrix: 'Uno de los ítems ya no está en la matriz confirmada del proyecto. Recarga la página.',
+  item_other_event: 'Todos los ítems deben ser del evento de la actividad. Quita los de otros eventos o deja la actividad para todo el proyecto.',
+  activity_has_dependents: 'Otra actividad depende de esta. Quita antes esa dependencia y después elimínala.',
+  same_event: 'Elige un evento de origen distinto del actual.',
+};
+
 /** Reglas que la base aplica por su cuenta (migraciones 0008 a 0010), por nombre de restricción. */
 const CONSTRAINT_MESSAGES: Record<string, string> = {
   tdr_extractions_one_confirmed_per_project: DRAFT_MESSAGES.project_has_confirmed_matrix,
@@ -60,6 +83,13 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   app_users_supplier_link: 'Solo un usuario de tipo proveedor se vincula a un proveedor, y siempre.',
   app_users_supplier_no_worker: 'Un usuario de tipo proveedor no se vincula a un trabajador.',
   audit_log_append_only: 'El historial de cambios no se modifica.',
+  activities_dates_order: SCHEDULE_MESSAGES.dates_order,
+  activities_team_or_worker: SCHEDULE_MESSAGES.team_with_worker,
+  activities_not_self_dependent: SCHEDULE_MESSAGES.dependency_cycle,
+  activities_name_not_blank: 'El nombre de la actividad es obligatorio.',
+  activities_event_same_project: SCHEDULE_MESSAGES.event_not_in_project,
+  pre_event_checks_description_not_blank: 'La descripción del control es obligatoria.',
+  pre_event_checks_event_same_project: SCHEDULE_MESSAGES.event_not_in_project,
 };
 
 /**
@@ -72,6 +102,7 @@ export function toUserMessage(error: unknown): string {
   }
   if (error instanceof BusinessRuleError) return RULE_MESSAGES[error.rule];
   if (error instanceof DraftRuleError) return DRAFT_MESSAGES[error.code];
+  if (error instanceof ScheduleRuleError) return SCHEDULE_MESSAGES[error.code];
   if (error instanceof DbConfigError) {
     console.error('[erp] Configuración de base de datos:', error.message);
     return 'La aplicación no está configurada para conectarse a la base de datos.';

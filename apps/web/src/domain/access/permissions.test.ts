@@ -19,7 +19,7 @@ describe('permisos por rol', () => {
       'evidence.upload',
       'evidence.delete_own',
     ]);
-    for (const denied of ['items.assign', 'items.plan_contract', 'schedule.write', 'procurement.read', 'tdr.read', 'users.manage'] as const) {
+    for (const denied of ['items.assign', 'items.plan_contract', 'schedule.write', 'checks.manage', 'procurement.read', 'tdr.read', 'users.manage'] as const) {
       expect(can('field', denied)).toBe(false);
     }
   });

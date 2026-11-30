@@ -57,6 +57,26 @@ export {
   type ItemPlanInput,
   type BulkAssignTarget,
 } from './item-edits.ts';
+export {
+  ScheduleRuleError,
+  getActivity,
+  getActivityProjectId,
+  createActivity,
+  updateActivityDetails,
+  deleteActivity,
+  getPreEventCheck,
+  getPreEventCheckProjectId,
+  createPreEventCheck,
+  updatePreEventCheck,
+  deletePreEventCheck,
+  movePreEventCheck,
+  copyPreEventChecks,
+  type ScheduleRuleCode,
+  type ActivityInput,
+  type ActivityDetail,
+  type PreEventCheckInput,
+  type PreEventCheckDetail,
+} from './schedule-edits.ts';
 export { listProjectEvents, createProjectEvent, type ProjectEvent, type ProjectEventInput } from './events.ts';
 export {
   updateActivity,

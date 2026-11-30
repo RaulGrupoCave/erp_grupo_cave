@@ -267,6 +267,79 @@ export const bulkResponsibleSchema = z.object({
   onlyUnassigned: z.boolean(),
 });
 
+/** Responsable de una actividad en el formulario: nadie, el equipo completo o un trabajador. */
+export const WHOLE_TEAM = 'equipo';
+
+const requiredDate = (label: string) =>
+  field()
+    .transform(textOrNull)
+    .refine((v): v is string => v !== null, `${label} es obligatoria.`)
+    .refine((v) => v === null || (DATE.test(v) && !Number.isNaN(Date.parse(v))), `${label}: fecha no válida.`)
+    .transform((v) => v as string);
+
+/**
+ * Alta y edición de una actividad (PLAN.md, parte O1). Un hito dura un día: su fin es su inicio.
+ * `itemIds` llega como lista separada por comas (campo oculto del selector de ítems).
+ */
+export const activityFormSchema = z
+  .object({
+    projectId: uuid('Proyecto'),
+    name: requiredText(200, 'El nombre'),
+    eventId: optionalId('Evento'),
+    startDate: requiredDate('La fecha de inicio'),
+    endDate: optionalDate('Fecha de fin'),
+    isMilestone: field().transform((v) => v === 'on' || v === 'true'),
+    responsible: field().refine((v) => v === '' || v === WHOLE_TEAM || z.string().uuid().safeParse(v).success, 'Responsable no válido.'),
+    dependsOnId: optionalId('Actividad previa'),
+    notes: optionalLongText(1000, 'Notas'),
+    itemIds: field()
+      .transform((v) => v.split(',').map((part) => part.trim()).filter(Boolean))
+      .refine((ids) => ids.every((id) => z.string().uuid().safeParse(id).success), 'Ítems no válidos.')
+      .refine((ids) => ids.length <= 1000, 'Demasiados ítems.'),
+  })
+  .refine((v) => v.isMilestone || v.endDate !== null, { message: 'La fecha de fin es obligatoria.', path: ['endDate'] })
+  .transform((v) => ({
+    projectId: v.projectId,
+    input: {
+      name: v.name,
+      eventId: v.eventId,
+      startDate: v.startDate,
+      endDate: v.isMilestone ? v.startDate : (v.endDate as string),
+      isMilestone: v.isMilestone,
+      workerId: v.responsible === '' || v.responsible === WHOLE_TEAM ? null : v.responsible,
+      wholeTeam: v.responsible === WHOLE_TEAM,
+      dependsOnId: v.dependsOnId,
+      notes: v.notes,
+      itemIds: v.itemIds,
+    },
+  }))
+  .refine((v) => v.input.endDate >= v.input.startDate, DATES_ORDER_ERROR);
+
+/** «AAAA-MM-DDTHH:mm» de un campo datetime-local, en hora de Guayaquil (UTC−5, sin horario de verano). */
+const optionalGuayaquilDateTime = (label: string) =>
+  field()
+    .transform(textOrNull)
+    .refine((v) => v === null || /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(v), `${label}: fecha no válida.`)
+    .transform((v) => (v === null ? null : new Date(`${v.length === 10 ? `${v}T00:00` : v}:00-05:00`)))
+    .refine((v) => v === null || !Number.isNaN(v.getTime()), `${label}: fecha no válida.`);
+
+/** Alta y edición de un control del checklist previo (PLAN.md, parte O1). */
+export const checkFormSchema = z.object({
+  projectId: uuid('Proyecto'),
+  description: requiredText(300, 'La descripción'),
+  eventId: optionalId('Evento'),
+  workerId: optionalId('Responsable'),
+  dueAt: optionalGuayaquilDateTime('Fecha límite'),
+});
+
+/** Subir o bajar un control dentro de su lista. */
+export const checkMoveSchema = z.object({ id: uuid('Control'), direction: z.enum(['up', 'down'], 'Dirección no válida.') });
+
+/** Copiar los controles de un evento (vacío = los de todo el proyecto) a otro. */
+export const checkCopySchema = z
+  .object({ projectId: uuid('Proyecto'), fromEventId: optionalId('Evento de origen'), toEventId: optionalId('Evento de destino') })
+  .refine((v) => v.fromEventId !== v.toEventId, { message: 'Elige un evento de origen distinto.', path: ['fromEventId'] });
+
 /** Resultado de un control del checklist previo. */
 export const checkChangeSchema = z.object({
   id: uuid('Control'),

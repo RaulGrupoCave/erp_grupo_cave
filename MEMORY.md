@@ -20,13 +20,14 @@
 - `apps/web`: shell por rol, auth `dev`/`supabase`, almacenamiento local/`supabase`, Requerimiento (`MatrixEditor`, `FichaProposal`, `EventMatrixTable`), Planificación, Abastecimiento (`payment-form.tsx`), Ejecución (checklist por evento, fotos, informe), Administración (Usuarios, Trabajadores, Proveedores), PDF en `server/pdf/`.
 
 ## 4. Archivos relevantes
-- `packages/db/migrations/0001`–`0015` (no editarlas; tras migrar Supabase, `db:supabase:setup --grants`; toda tabla nueva necesita `erp_app_all`).
+- `packages/db/migrations/0001`–`0016` (todas aplicadas también en Supabase; no editarlas; tras migrar Supabase, `db:supabase:setup --grants`; toda tabla nueva necesita `erp_app_all`).
 - `apps/web/scripts/local/` (ignorado): demo, JSON de Graduaciones y su conversor.
 - `dumps/` (ignorado): volcados de la base **local** antes de cada migración. `.env` y `.env.supabase` los mantiene el usuario: nunca versionarlos ni mostrarlos.
 
 ## 5. Tareas y bloqueos
 - S8 respaldos: implementado; pendiente la puesta en marcha del usuario y saber su plan de Supabase (S8-D1).
-- IA: el usuario elige proveedor y consigue la clave. Operación mínima (crear actividades y controles previos): sin plan.
+- IA: el usuario elige proveedor y consigue la clave.
+- Parte O1 (2026-11-30, sin commit): crear, editar, borrar actividades y controles previos, por evento (`0016` en `erp` y `erp_test`), permiso `checks.manage`, `server/actions/schedule.ts`, `components/operacion/schedule.tsx`. `0016` aplicada en Supabase el 2026-11-30; falta commit y publicar.
 
 ## 6. Aprendizajes
 - Scripts de Node: importaciones relativas con `.ts`, sin alias `@/`. `pg` devuelve `date`/`numeric` como texto: sumar en SQL o con `lib/money.ts`.

@@ -9,7 +9,7 @@ Solo lo pendiente. Lo terminado se retiró el 2026-11-30: sus decisiones vigente
 | **Respaldos de Supabase: base y archivos (parte S8)** | **Implementado (2026-11-30); falta la puesta en marcha del usuario:** la carpeta de destino, la tarea semanal y la base `erp_restauracion` para la restauración de prueba. Detalle abajo |
 | Publicación y prueba en celular (parte S7) | **Por confirmar.** El código está en Netlify según el historial (`a13cb21`, `39620ab`); `68aea7f` no se ha subido. Faltan el subdominio y la prueba de ingreso y fotos desde un celular real |
 | Adaptador de IA (etapa C, subfase 1.3) | **Bloqueado:** el usuario debe elegir proveedor y tener clave de API |
-| Operación mínima en proyectos reales | **Sin plan:** crear actividades (cronograma) y controles previos; hoy solo se editan |
+| Crear actividades y controles previos (parte O1) | **Completado (2026-11-30)**; `0016` aplicada en Supabase el 2026-11-30. **Pendiente:** commit y publicación del código. Detalle abajo |
 | Validación (subfase 1.5) | **Sin plan:** TDR reales de distinto formato; criterios de calidad acordados con la empresa. Depende de la IA |
 | Revisiones pendientes del usuario | Ver «Revisiones y pruebas pendientes» |
 
@@ -19,9 +19,71 @@ Cada punto necesita su propio plan y aprobación.
 
 1. **Respaldos (S8)** — implementado el 2026-11-30; falta que el usuario lo ponga en marcha cuando tenga la carpeta (`docs/RESPALDOS.md`).
 2. **Publicación (S7)** — confirmar dominio, HTTPS, variables de entorno y prueba en un celular real.
-3. **Operación mínima** — crear actividades y controles previos para ejecutar un evento real dentro del sistema.
+3. **Operación mínima (parte O1)** — crear actividades y controles previos para ejecutar un evento real dentro del sistema. Plan propuesto el 2026-11-30.
 4. **IA** — proveedor, clave, SDK y adaptador; autorizar el envío de TDR reales.
 5. **Validación (1.5)** y piloto.
+
+---
+
+## Tarea propuesta: crear actividades y controles previos (parte O1, 2026-11-30)
+
+| Campo | Valor |
+| --- | --- |
+| Estado | **Completado el 2026-11-30** (aprobado con O-D1…O-D6). `0016` en Supabase; falta commit y publicación |
+| Objetivo | Que un proyecto real (Graduaciones UNEMI) tenga su cronograma y su checklist previo **creados desde la aplicación**: alta, edición y baja de actividades en Planificación › Actividades, y de controles previos en Ejecución › «Checklist previo al evento» |
+| Fuera de alcance | Tareas con varios responsables, avisos y vencimientos automáticos (Fase 4), plantillas guardadas entre proyectos, arrastrar barras en el cronograma |
+
+### Resultado (2026-11-30)
+
+- **Base:** `0016_eventos_actividades_controles.sql` en `erp_test` y `erp` (respaldo previo en `dumps/local-antes-0016/`). `@erp/db`: `schedule-edits.ts` (`createActivity`, `updateActivityDetails`, `deleteActivity`, `getActivity`; `createPreEventCheck`, `updatePreEventCheck`, `deletePreEventCheck`, `movePreEventCheck`, `copyPreEventChecks`; `ScheduleRuleError`). `listActivities` y `listPreEventChecks` aceptan el evento.
+- **Servidor:** permiso `checks.manage` (solo superusuario), esquemas `activityFormSchema`, `checkFormSchema` (fecha límite en hora de Guayaquil), `checkMoveSchema` y `checkCopySchema`; acciones en `server/actions/schedule.ts` con `authorize(…, { projectId })` y `audit` en la misma transacción. Los mensajes de cada regla están en `errors.ts`.
+- **Pantallas:** Planificación muestra «＋ Actividad» (en Cronograma y Actividades), ✎ y ✕ por actividad y el evento de cada una; las páginas `planificacion/actividades/nueva` y `[id]/editar` tienen el selector de ítems con buscador y «Agregar los N encontrados». En Ejecución, el checklist previo tiene alta rápida, ✎ (página `ejecucion/controles/[id]/editar`), ↑ ↓, ✕ y «Copiar controles de» otro evento. Todo se filtra por la pestaña de evento.
+- **Corrección de paso:** la tabla de Actividades tenía la columna «Estado» sin celdas (la celda se había quitado en `29c0929`). Se quitó el encabezado para que las columnas cuadren. El estado sigue en la base y colorea el cronograma.
+- **Pruebas:** `@erp/db` 139 (7 nuevas en `schedule-edits.test.ts`: alta, filtro por evento, edición, versión, reglas, ciclos, borrado con dependencia, orden, copia y trigger de la base). `web` 182 (esquemas nuevos y permiso). Typecheck, lint de `src` (sin errores; 2 avisos previos en `inline.tsx`) y build.
+- **Verificado en `web-verificacion`** con Graduaciones UNEMI: actividad en Quito con 11 ítems; hito de todo el proyecto que depende de ella; Cuenca muestra solo la de todo el proyecto; cronograma; edición pasando la actividad a Cuenca (los ítems de Quito se quitan); borrado rechazado por la dependencia y luego borrado de ambas. Controles: alta con fecha y hora, orden con ↑, copia de Quito a Cuenca (2 controles, pendientes), edición y borrado. A 375 px no se desborda. El empleado de campo no ve los botones y la página de alta lo devuelve a su inicio. Los datos de prueba se borraron; quedan sus entradas en `audit_log`.
+- **Supabase (pedido del usuario, 2026-11-30):** `pnpm db:migrate:supabase` aplicó `0016` tras su respaldo automático (`dumps/antes-de-migrar/2026-11-30_1415/`, primera prueba real de S8-6); `db:supabase:setup --grants` (25 tablas, RLS activo). Comprobado como `erp_app` en una transacción revertida: columnas `event_id`, alta de un control con evento y rechazo (23514) de un evento de otro proyecto. Producción tenía 0 actividades y 0 controles. El código publicado anterior sigue funcionando (las columnas son opcionales); las pantallas nuevas llegan al publicar.
+- **Sin probar:** el rechazo del servidor llamando a la acción directamente como empleado de campo (lo cubren `authorize` y la prueba de cobertura). Reordenar cambia la versión del control, así que quien tenga la pantalla abierta debe recargar antes de marcar el resultado.
+
+### Qué hay hoy (antes de O1)
+
+- Tablas de `0007`: `activities` (nombre, responsable o «equipo completo», inicio y fin, hito, estado, dependencia de otra actividad, orden, notas, versión), `activity_items` (ítems de la matriz vinculados) y `pre_event_checks` (descripción, responsable, fecha límite, resultado, orden, versión).
+- Pantallas: Planificación › Cronograma (Gantt) y › Actividades (tabla donde solo se cambian responsable y estado, `schedule.write`, solo superusuario); Ejecución › Checklist previo (solo el resultado, `checks.update`: superusuario y el campo en los controles a su cargo). **No hay forma de crear, editar ni borrar** (solo existen los de la demostración).
+- Ninguna de las dos tablas tiene evento: en Graduaciones UNEMI (Quito, Cuenca y Guayaquil) las pestañas de evento no las filtran.
+
+### Decisiones que necesito (con recomendación)
+
+| ID | Decisión | Recomendación | Alternativa |
+| --- | --- | --- | --- |
+| O-D1 | Quién crea, edita y borra | **Solo el superusuario**: `schedule.write` para actividades y un permiso nuevo `checks.manage` para controles. El empleado de campo sigue marcando el resultado de sus controles y viendo las actividades de sus ítems | Que el empleado de campo también cree controles en los eventos donde tiene ítems |
+| O-D2 | Actividades y controles por evento | **Migración `0016`:** `event_id` opcional en `activities` y `pre_event_checks` (un trigger exige que el evento sea del mismo proyecto, como en `tdr_items`). Las pantallas muestran los de la pestaña elegida más los de «todo el proyecto» (sin evento) | Sin migración: todo es del proyecto y las pestañas no filtran |
+| O-D3 | Borrar | **Borrado real**, guardando en `audit_log` todos los valores borrados. Una actividad de la que depende otra no se borra hasta quitar la dependencia | Archivar (columna nueva) en lugar de borrar |
+| O-D4 | Vincular ítems a una actividad | **Lista de los ítems del evento con buscador** y un botón «agregar todo el producto» (los subproductos de un ítem del TDR), igual que «Productos por pagar». Opcional: una actividad de equipo completo no lleva ítems | Sin vínculo con ítems por ahora |
+| O-D5 | Copiar entre eventos | **«Copiar controles de otro evento»** en el checklist previo (copia descripción, responsable y orden; el resultado vuelve a «pendiente» y la fecha queda vacía), porque las tres ceremonias repiten casi la misma lista | Sin copia: se escribe cada lista a mano |
+| O-D6 | Fecha límite del control | **Fecha y hora opcionales**, en hora de Guayaquil | Solo fecha |
+
+### Pasos
+
+| # | Paso | Verificación |
+| --- | --- | --- |
+| O1-1 | Migración `0016_eventos_actividades_controles` (según O-D2): `activities.event_id` y `pre_event_checks.event_id` opcionales, índices y trigger de mismo proyecto. Respaldo previo de `erp`; se aplica en `erp` y `erp_test` | `db:status`; pruebas de esquema (evento de otro proyecto rechazado) |
+| O1-2 | Repositorios (`@erp/db`): `createActivity`, `updateActivityDetails` (con versión), `setActivityItems`, `deleteActivity`; `createPreEventCheck`, `updatePreEventCheck`, `deletePreEventCheck`, `movePreEventCheck` (↑ ↓) y `copyPreEventChecks`. Reglas: fin ≥ inicio; un hito dura un día; responsable activo o «equipo completo» (no ambos); dependencia del mismo proyecto y sin ciclos; ítems de la matriz confirmada del proyecto (y del evento, si la actividad tiene evento). `listActivities` y `listPreEventChecks` filtran por evento | Pruebas de cada regla y de los rechazos |
+| O1-3 | Acciones de servidor con `authorize('schedule.write' / 'checks.manage', { projectId })`, validación con zod y `audit(tx, …)` en la misma transacción (`activity.create/update/delete`, `pre_event_check.create/update/delete/copy`). Permiso nuevo `checks.manage` en `permissions.ts` | Prueba de cobertura de `authorize`; pruebas de permisos por rol |
+| O1-4 | **Planificación › Actividades:** botón «＋ Actividad» y página `planificacion/actividades/nueva` / `[id]/editar` con nombre, evento (fijo en la pestaña actual o «todo el proyecto»), inicio, fin, hito, responsable o equipo completo, depende de, ítems vinculados (O-D4) y notas; «Eliminar» con confirmación. La tabla y el cronograma filtran por la pestaña de evento | Recorrido en `web-verificacion`, también a 375 px |
+| O1-5 | **Ejecución › Checklist previo:** alta rápida al pie de la tarjeta (descripción, responsable, fecha y hora límite), editar con ✎, ↑ ↓ para ordenar, ✕ para eliminar y «Copiar controles de otro evento» (O-D5). Filtrado por la pestaña de evento. El empleado de campo sigue viendo solo los suyos y sin estos botones | Recorrido como superusuario y como empleado de campo |
+| O1-6 | `AGENTS.md` §2 y §7 (`0016`, `checks.manage`), `MEMORY.md`, este plan. Typecheck, lint de `src`, pruebas de `db` y `web`, build | Todo en verde |
+| O1-7 | **Supabase (aprobación aparte):** `pnpm db:migrate:supabase` (ahora hace solo el respaldo previo), commit y publicación | `db:status:supabase`; crear una actividad y un control en producción |
+
+### Datos, dependencias e infraestructura
+
+- Sin dependencias nuevas. Una migración nueva no destructiva (`0016`, solo agrega columnas opcionales); no cambia datos.
+- Sin tablas nuevas: RLS y la política `erp_app_all` siguen valiendo.
+- En Supabase, solo con la aprobación de O1-7.
+
+### Riesgos
+
+- Elegir ítems entre 187 por evento en el celular es incómodo: por eso el buscador y «agregar todo el producto». El alta de actividades se piensa sobre todo para computadora.
+- Borrar con historial: lo borrado solo se recupera a mano desde `audit_log` o desde un respaldo.
+- Las actividades de la demostración (proyecto 1, sin eventos) quedan como «todo el proyecto» y se siguen viendo igual.
 
 ---
 
@@ -38,7 +100,7 @@ Cada punto necesita su propio plan y aprobación.
 
 - **Listo para ejecutar:** `pnpm backup --dir="RUTA"` (`packages/db/scripts/backup/`: `backup.ts`, `database.ts`, `files.ts`, `lib.ts`), `pnpm db:restore:check`, `scripts/respaldos/registrar-tarea.ps1` (tarea semanal, domingo 23:00 por omisión) y `ejecutar-respaldo.ps1` (la llama la tarea; avisa en pantalla si falla). Guía: `docs/RESPALDOS.md`. `.env.example` y `AGENTS.md` §9–10 actualizados. Sin dependencias nuevas ni migraciones.
 - **Cómo:** `pg_dump` 18.4 en formato custom del esquema `erp`, con TLS `verify-full`, contraseña en `PGPASSWORD` y la **misma instantánea** (`pg_export_snapshot`) para el volcado, los conteos y la lista de usuarios de Auth. Los archivos se listan con `storage.objects`, se descargan por la API de Storage y se verifican con el sha256 de la base. La copia es incremental y nunca borra. Una copia fallida no deja carpeta.
-- **Respaldo antes de migrar (S8-6):** `db:migrate:supabase` guarda el volcado en `BACKUP_DIR/antes-de-migrar/` o, sin `BACKUP_DIR`, en `dumps/antes-de-migrar/`. **No se probó contra Supabase:** el modo automático rechazó ejecutar el comando de migración en producción, aunque no había migraciones pendientes. Lo prueba el usuario en la próxima migración.
+- **Respaldo antes de migrar (S8-6):** `db:migrate:supabase` guarda el volcado en `BACKUP_DIR/antes-de-migrar/` o, sin `BACKUP_DIR`, en `dumps/antes-de-migrar/`. **Probado el 2026-11-30** al aplicar `0016` (volcado de 312 KB en `dumps/antes-de-migrar/2026-11-30_1415/`).
 - **Probado:** copia real de producción en `dumps/respaldo-prueba/` (ignorado por Git): 26 tablas, 15 migraciones, volcado de 312 KB y 3 archivos verificados. La segunda copia no descargó nada. Funciona con `ejecutar-respaldo.ps1` y con una carpeta con espacios en el nombre. `pg_restore --list` lee el volcado (390 entradas). Pruebas: 8 nuevas en `tests/backup.test.ts` (nombre, retención, rutas y filtro de políticas) y 132 de `@erp/db` en total; typecheck.
 - **Pendiente del usuario:** (1) tener la carpeta, hacer la primera copia y registrar la tarea; (2) crear una sola vez `erp_restauracion` en pgAdmin y correr `pnpm db:restore:check`: la restauración completa **no se pudo probar** porque `grupo_cave` no puede crear bases; (3) responder S8-D1 (plan de Supabase); (4) guardar los secretos en el gestor de contraseñas.
 - **Sin probar:** que el aviso en pantalla aparezca de verdad desde la tarea programada, y que la tarea corra con el equipo recién encendido.

@@ -32,7 +32,7 @@ export const PERMISSIONS = [
   'items.plan_contract',
   /** Ver actividades, estado de montaje y checklist previo (campo: solo sus ítems). */
   'schedule.read',
-  /** Cambiar actividades (responsable y estado). */
+  /** Crear, editar y eliminar actividades, y cambiar su responsable y estado. */
   'schedule.write',
   /**
    * Cambiar el estado de montaje de un ítem en el checklist de entregables (campo: solo sus
@@ -44,6 +44,11 @@ export const PERMISSIONS = [
    * controles de los que es responsable). Decisión del usuario, 2026-11-27.
    */
   'checks.update',
+  /**
+   * Crear, editar, ordenar, copiar y eliminar controles del checklist previo (PLAN.md, parte O1,
+   * O-D1: solo superusuario).
+   */
+  'checks.manage',
   /** Ver órdenes de compra y pagos. */
   'procurement.read',
   /** Registrar y cambiar órdenes de compra y pagos. */

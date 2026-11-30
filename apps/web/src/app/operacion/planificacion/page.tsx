@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { listActivities, listSuppliers, listWorkers, type Activity } from '@erp/db';
 import { ActivityCells, PlanCells, type Option } from '@/components/operacion/inline';
+import { DeleteActivityButton } from '@/components/operacion/schedule';
 import { EventTabs } from '@/components/operacion/events';
 import { DemoBanner, Kpis, ModuleEmpty, ProductCell, ScopeBanner, ViewChips } from '@/components/operacion/shared';
 import { Card, EmptyState, Note } from '@/components/ui';
@@ -142,13 +144,15 @@ function Schedule({
   activities,
   codes,
   project,
+  canEdit,
 }: {
   activities: Activity[];
   codes: ReadonlyMap<string, string>;
   project: { startDate: string | null; endDate: string | null };
+  canEdit: boolean;
 }) {
   const range = ganttRange(activities, project);
-  if (!range) return <NoActivities />;
+  if (!range) return <NoActivities canEdit={canEdit} />;
   return (
     <Card title={`Cronograma · ${formatDateRange(range.start, range.end)}`}>
       <div className="overflow-x-auto p-4">
@@ -219,26 +223,42 @@ function Legend({ className, label, square = false }: { className: string; label
   );
 }
 
-function NoActivities() {
+function NoActivities({ canEdit }: { canEdit?: boolean }) {
   return (
     <Card>
       <EmptyState icon="◷" title="Sin actividades">
-        <p>El proyecto todavía no tiene actividades planificadas.</p>
+        <p>
+          {canEdit
+            ? 'Todavía no hay actividades en esta vista. Créalas con «＋ Actividad».'
+            : 'El proyecto todavía no tiene actividades planificadas.'}
+        </p>
       </EmptyState>
     </Card>
   );
+}
+
+/** Enlace a una página de actividades conservando la pestaña de evento. */
+function activityHref(path: string, eventId: string | undefined): string {
+  return eventId ? `${path}?evento=${eventId}` : path;
 }
 
 function ActivitiesTable({
   activities,
   codes,
   workers,
+  canEdit,
+  withEvents,
+  eventId,
 }: {
   activities: Activity[];
   codes: ReadonlyMap<string, string>;
   workers: Option[];
+  canEdit: boolean;
+  /** El proyecto tiene eventos: se indica a cuál pertenece cada actividad. */
+  withEvents: boolean;
+  eventId: string | undefined;
 }) {
-  if (activities.length === 0) return <NoActivities />;
+  if (activities.length === 0) return <NoActivities canEdit={canEdit} />;
   return (
     <>
       <Card title="Actividades por entregable">
@@ -252,7 +272,11 @@ function ActivitiesTable({
                 <th scope="col">Inicio</th>
                 <th scope="col">Fin</th>
                 <th scope="col">Depende de</th>
-                <th scope="col">Estado</th>
+                {canEdit ? (
+                  <th scope="col">
+                    <span className="sr-only">Acciones</span>
+                  </th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
@@ -262,6 +286,7 @@ function ActivitiesTable({
                     <td>
                       <b className="font-semibold">{activity.name}</b>
                       {activity.isMilestone ? <small>Hito</small> : null}
+                      {withEvents ? <small className="block text-mut2">{activity.eventName ?? 'Todo el proyecto'}</small> : null}
                     </td>
                     <td className="tabular-nums">{activityCodes(activity, codes) || '—'}</td>
                     <ActivityCells
@@ -278,6 +303,20 @@ function ActivitiesTable({
                       <td className="whitespace-nowrap">{formatDayMonth(activity.endDate)}</td>
                       <td className="text-ink2">{activity.dependsOnName ?? '—'}</td>
                     </ActivityCells>
+                    {canEdit ? (
+                      <td className="whitespace-nowrap">
+                        <div className="flex items-center gap-1">
+                          <Link
+                            href={activityHref(`/operacion/planificacion/actividades/${activity.id}/editar`, eventId)}
+                            className="btn px-2! py-0.5!"
+                            aria-label={`Editar la actividad ${activity.name}`}
+                          >
+                            ✎
+                          </Link>
+                          <DeleteActivityButton id={activity.id} version={activity.version} name={activity.name} />
+                        </div>
+                      </td>
+                    ) : null}
                   </tr>
                 );
               })}
@@ -286,7 +325,7 @@ function ActivitiesTable({
         </div>
       </Card>
       <Note>
-        El responsable y el estado se guardan al cambiarlos, y el cronograma toma su color del estado. Cada actividad cuelga de uno o
+        El responsable se guarda al cambiarlo; con ✎ se editan fechas, evento, dependencia e ítems. Cada actividad cuelga de uno o
         varios ítems del requerimiento; las de equipo completo (ceremonias) no cuelgan de ninguno.
       </Note>
     </>
@@ -357,7 +396,10 @@ export default async function PlanificacionPage({
   const requested = query.vista;
   const current: View = views.find(([value]) => value === requested)?.[0] ?? 'matriz';
   const visibleItems = new Set(view.items.map((item) => item.id));
-  const activities = (current === 'cronograma' || current === 'actividades' ? await listActivities(db(), project.id) : []).filter(
+  // Con eventos: las de la pestaña elegida y las de todo el proyecto (migración 0016).
+  const activities = (
+    current === 'cronograma' || current === 'actividades' ? await listActivities(db(), project.id, view.event?.id) : []
+  ).filter(
     // Con alcance: las actividades de sus ítems, las que tiene a cargo y las de equipo completo.
     (activity) =>
       !view.scoped ||
@@ -371,10 +413,22 @@ export default async function PlanificacionPage({
       : [[], []];
 
   const workerOptions = workers.map((worker) => ({ id: worker.id, name: worker.fullName }));
+  const canEditSchedule = can(user.role, 'schedule.write');
+  const eventId = view.event?.id;
 
   return (
     <>
-      <PageHeader title={TITLE} subtitle={SUBTITLE} />
+      <PageHeader
+        title={TITLE}
+        subtitle={SUBTITLE}
+        actions={
+          canEditSchedule && (current === 'cronograma' || current === 'actividades') ? (
+            <Link href={activityHref('/operacion/planificacion/actividades/nueva', eventId)} className="btn btn-p">
+              ＋ Actividad
+            </Link>
+          ) : null
+        }
+      />
       {view.demo ? <DemoBanner source={view.matrix.model} /> : null}
       {view.scoped ? <ScopeBanner count={view.items.length} /> : null}
       <EventTabs basePath="/operacion/planificacion" events={view.events} current={view.event} params={{ vista: current }} />
@@ -390,8 +444,17 @@ export default async function PlanificacionPage({
           }))}
         />
       ) : null}
-      {current === 'cronograma' ? <Schedule activities={activities} codes={view.codes} project={project} /> : null}
-      {current === 'actividades' ? <ActivitiesTable activities={activities} codes={view.codes} workers={workerOptions} /> : null}
+      {current === 'cronograma' ? <Schedule activities={activities} codes={view.codes} project={project} canEdit={canEditSchedule} /> : null}
+      {current === 'actividades' ? (
+        <ActivitiesTable
+          activities={activities}
+          codes={view.codes}
+          workers={workerOptions}
+          canEdit={canEditSchedule}
+          withEvents={view.events.length > 0}
+          eventId={eventId}
+        />
+      ) : null}
       {current === 'cliente' ? <ClientView view={view} /> : null}
     </>
   );
