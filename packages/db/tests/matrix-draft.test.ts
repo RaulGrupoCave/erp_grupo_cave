@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  addItemResponsible,
   addDraftItem,
   confirmMatrix,
   createManualDraft,
@@ -21,7 +22,6 @@ import {
   createPool,
   moveDraftItem,
   PgErrorCode,
-  setItemResponsible,
   updateDraftItem,
   updateProject,
   VersionConflictError,
@@ -208,8 +208,17 @@ describe('edición del borrador', () => {
     await importProposalItems(client, extractionId);
     const [item] = await listDraftItems(client, extractionId);
     const worker = await id(`INSERT INTO workers (full_name) VALUES ('Responsable') RETURNING id`);
-    await setItemResponsible(client, item!.id, null, worker);
-    expect((await listDraftItems(client, extractionId))[0]).toMatchObject({ workerName: 'Responsable' });
+    const helper = await id(`INSERT INTO workers (full_name) VALUES ('Apoyo') RETURNING id`);
+    await addItemResponsible(client, item!.id, worker);
+    await addItemResponsible(client, item!.id, helper);
+    expect(await listDraftItems(client, extractionId)).toHaveLength(1);
+    expect((await listDraftItems(client, extractionId))[0]).toMatchObject({
+      workers: [
+        { id: helper, name: 'Apoyo' },
+        { id: worker, name: 'Responsable' },
+      ],
+      workerName: 'Apoyo, Responsable',
+    });
     await deleteDraftItem(client, item!.id, item!.version);
     expect(await listDraftItems(client, extractionId)).toEqual([]);
   });
@@ -234,7 +243,7 @@ describe('matriz manual y confirmación', () => {
     expect(getPgErrorCode(await failure(() => updateDraftItem(client, itemId, item!.version, { cant: '1' })))).toBe(PgErrorCode.checkViolation);
     // El responsable se sigue pudiendo cambiar después de confirmar.
     const worker = await id(`INSERT INTO workers (full_name) VALUES ('Responsable') RETURNING id`);
-    await setItemResponsible(client, itemId, null, worker);
+    await addItemResponsible(client, itemId, worker);
   });
 
   it('no deja empezar ni confirmar una segunda matriz en el proyecto', async () => {

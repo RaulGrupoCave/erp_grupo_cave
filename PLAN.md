@@ -4,6 +4,7 @@
 
 | Tarea | Estado |
 | --- | --- |
+| Varios responsables por ítem y «todo a todos» (parte M1) | **Completado en local (2026-11-30)**; pedido directo del usuario («cambia lo que tengas que cambiar»). `0015` en `erp`, `erp_test` y Supabase, y «todo a todos» aplicado en Supabase (2026-11-30: 2370 asignaciones añadidas). **Pendiente:** publicar el código nuevo (commit y despliegue). Resultado abajo |
 | Proyecto «Graduaciones UNEMI» con tres eventos | **Completado en local (2026-11-27)**; pendiente la revisión del usuario (decisiones G-1…G-8). Resultado abajo |
 | Adaptador de IA (etapa C, subfase 1.3) | **Pendiente:** falta que el usuario elija proveedor y tenga clave de API |
 | Etapa D (subfase 1.4): matriz editable y confirmación | **Completado (2026-11-27)**; pendiente la revisión del usuario. Resultado abajo; retirar tras la revisión |
@@ -31,6 +32,20 @@ Cada punto necesita su propio plan y aprobación.
 7. **Datos reales y piloto.**
 
 Las tareas completadas (usuarios y permisos, control de campo en Ejecución, reparto de pagos, demostración y fotografías, etapas A–C de Requerimiento, subfase 1.1) se retiraron de este archivo. Sus decisiones vigentes están en `AGENTS.md`, su estado en `MEMORY.md` y su detalle en el historial de Git.
+
+---
+
+## Resultado: varios responsables por ítem (parte M1, 2026-11-30)
+
+**Estado:** completado en local. Pedido del usuario en etapa de pruebas: poder poner más de un responsable en cada ítem y asignar todo a todos los usuarios.
+
+- **Datos:** migración `0015_varios_responsables.sql`: la clave primaria de `tdr_item_assignments` pasa de (ítem) a (ítem, trabajador). No cambia datos. Revertirla exige dejar antes un responsable por ítem.
+- **Repositorios (`@erp/db`):** `addItemResponsible` y `removeItemResponsible` sustituyen a `setItemResponsible` (repetir un cambio no hace nada, así que no hace falta control de versión); `MatrixItem` y `DraftItem` llevan `workers` (lista) y `workerName` (nombres separados por coma) en lugar de `workerId`; `getMatrixTotals` cuenta cada ítem una vez; `assignResponsibleBulk` añade sin reemplazar.
+- **Pantallas:** `ResponsibleSelect` muestra cada responsable con ✕ y una lista «+ Añadir responsable» (Requerimiento, Planificación y matriz por evento); el responsable en bloque añade. PDF y Abastecimiento muestran los nombres separados por coma. Historial: `item.assign` / `item.unassign`.
+- **Permisos:** sin cambios; el empleado de campo alcanza los ítems donde su trabajador está entre los responsables.
+- **Todo a todos:** `pnpm db:assign:all [--target=supabase] [--apply]` (`packages/db/scripts/assign-all.ts`), idempotente y con simulación por omisión: todos los ítems de matrices confirmadas para todos los trabajadores activos con usuario activo; deja una fila en `audit_log`. Simulación en Supabase (2026-11-30): 4 trabajadores (Daya, Diego, July, prueba 4), 593 ítems, 2370 asignaciones por añadir.
+- **Pruebas:** tipos, 124 pruebas de `@erp/db` y 175 de `apps/web`, lint de `src` y comprobación en el navegador local (añadir dos responsables a un ítem y quitarlos).
+- **Riesgo:** en Supabase, la migración, el código nuevo y la asignación deben ir juntos: el código anterior mostraría un ítem repetido por cada responsable y su responsable en bloque fallaría.
 
 ---
 

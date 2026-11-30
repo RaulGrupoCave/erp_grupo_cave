@@ -37,7 +37,7 @@ El flujo principal debe permitir:
 4. Enviar el documento y un prompt reutilizable a una IA desde el backend.
 5. Recibir y validar una respuesta JSON estructurada con la **ficha del proyecto** y la **matriz de entregables** (§8).
 6. Presentar la ficha y el desglose en pantalla, editables.
-7. Permitir al usuario revisar, corregir, añadir o eliminar filas y asignar a cada ítem **un responsable**, elegido de una lista desplegable con los nombres de los trabajadores registrados.
+7. Permitir al usuario revisar, corregir, añadir o eliminar filas y asignar a cada ítem **uno o varios responsables** (varios desde el 2026-11-30, migración `0015`), elegidos de una lista desplegable con los nombres de los trabajadores registrados.
 8. Guardar el resultado confirmado en PostgreSQL y conservar su relación con el documento y el proyecto.
 
 La extracción no debe generar precios ni presupuestos en esta fase. El monto del contrato o presupuesto referencial **se transcribe** del TDR cuando el documento lo indica (dato leído, no estimado); la estimación de precios sigue en la Fase 2. La IA nunca asigna responsables: la asignación es siempre humana.
@@ -77,7 +77,7 @@ Pedido urgente para el proyecto «Graduaciones UNEMI» (`PLAN.md`, decisiones G-
 - Cada fila con subproducto o requerimiento es un ítem y admite fotografías. La numeración en pantalla es «ítem del TDR.posición» dentro de cada evento.
 - Costos por ítem: precio unitario, subtotal (`planned_cost`) y dos anticipos; el **saldo** (subtotal − anticipos) se calcula, nunca se guarda. Estos anticipos no son pagos de órdenes.
 - **Estado operativo** por ítem (pendiente, en proceso, listo), independiente del estado de montaje; lo cambia quien tiene `mount.update`.
-- **Responsable en bloque** por evento o por producto (solo superusuario, permiso `items.assign`), para que los encargados alcancen sus ítems.
+- **Responsable en bloque** por evento o por producto (solo superusuario, permiso `items.assign`), para que los encargados alcancen sus ítems. Añade al trabajador sin quitar a los responsables que el ítem ya tenga.
 - En Ejecución, el checklist de un proyecto con eventos está pensado para el celular; al subir fotografías hay un botón «Tomar foto» que abre la cámara.
 
 ### Usuarios y permisos (decisión del usuario, 2026-11-27)
@@ -230,7 +230,7 @@ La interfaz reproduce el estilo del prototipo `CAVE-ERP-v3`. Se toma su diseño,
 
 ### Modelo de datos
 
-Migraciones `0001`–`0014` aplicadas en `erp`, `erp_test` y Supabase (esquema `erp`). `0001`–`0005` (subfase 1.1) crearon `clients`, `events`, `tdr_documents`, `tdr_extractions` y `tdr_items`; `0006` aplicó la terminología de §1 (renombró `events` a `projects` y añadió empresas, trabajadores y responsables). Las migraciones aplicadas no se editan: todo cambio va en una migración nueva.
+Migraciones `0001`–`0015` aplicadas en `erp`, `erp_test` y Supabase (esquema `erp`). `0001`–`0005` (subfase 1.1) crearon `clients`, `events`, `tdr_documents`, `tdr_extractions` y `tdr_items`; `0006` aplicó la terminología de §1 (renombró `events` a `projects` y añadió empresas, trabajadores y responsables). Las migraciones aplicadas no se editan: todo cambio va en una migración nueva.
 
 | Entidad | Responsabilidad | Estado |
 | --- | --- | --- |
@@ -241,7 +241,7 @@ Migraciones `0001`–`0014` aplicadas en `erp`, `erp_test` y Supabase (esquema `
 | `tdr_extractions` | Cada intento de procesamiento: estado, proveedor, modelo, versión de prompt, respuesta original JSONB y errores controlados | Existente |
 | `tdr_items` | Filas editables y confirmadas vinculadas a una extracción | Existente (con `rubro` desde `0006`) |
 | `workers` | Trabajadores que pueden ser responsables de un ítem (nombre, cargo, activo) | Existente (`0006`) |
-| `tdr_item_assignments` | Responsable único de cada ítem | Existente (`0006`) |
+| `tdr_item_assignments` | Responsables de cada ítem (uno o varios) | Existente (`0006`; varios por ítem desde `0015`) |
 
 Tablas de la migración `0007` (vista previa de §2; modelo financiero provisional hasta la Fase 6): `suppliers` (proveedores), `item_plans` (proveedor adjudicado, costo y contrato por ítem), `activities` y `activity_items` (cronograma), `purchase_orders`, `purchase_order_lines` y `payments`, `quote_requests` y `quote_lines`, `item_execution` (estado de montaje), `pre_event_checks` e `item_evidences` (fotografías; el archivo vive en el almacenamiento privado). Todas cuelgan de ítems de una matriz **confirmada** y del mismo proyecto.
 
@@ -255,9 +255,11 @@ La migración `0013` añade el trigger `app_users_create_link`: al crear un usua
 
 La migración `0014` (§2, Abastecimiento) añade `item_payment_receipts`: fotografías de comprobantes de pago por ítem, separadas de `item_evidences` (que ve el empleado de campo); el archivo va en el bucket privado de evidencias, carpeta `comprobantes/`.
 
+La migración `0015` (pedido del usuario, 2026-11-30; `PLAN.md`, parte M1) permite **varios responsables por ítem**: la clave de `tdr_item_assignments` pasa a ser (ítem, trabajador). En pantalla cada responsable se quita con ✕ y la lista añade otro; el empleado de campo alcanza los ítems donde figura entre los responsables, y los indicadores cuentan cada ítem una sola vez.
+
 La migración `0011` (§2, «Proyectos con varios eventos») añade `project_events` (eventos de un proyecto, con nombre único por proyecto y el texto de sus fechas), las columnas opcionales `tdr_items.event_id` (un trigger exige que el evento sea del mismo proyecto), `tdr_ref`, `producto_codigo`, `producto_descripcion` y `categoria`, `item_plans.unit_price`, `advance_1` y `advance_2`, e `item_execution.operational_status`. En una matriz cargada desde Excel, `rubro` y `producto` llevan el mismo valor (el producto del TDR) y `subproducto` el requerimiento.
 
-Relaciones: una empresa puede tener varios proyectos; un proyecto puede tener varios eventos; un contratante puede tener varios proyectos; un proyecto puede tener varios TDR; cada TDR puede tener varios intentos de extracción; cada extracción puede tener múltiples ítems; cada ítem tiene como máximo un responsable.
+Relaciones: una empresa puede tener varios proyectos; un proyecto puede tener varios eventos; un contratante puede tener varios proyectos; un proyecto puede tener varios TDR; cada TDR puede tener varios intentos de extracción; cada extracción puede tener múltiples ítems; cada ítem puede tener varios responsables.
 
 La asignación del responsable vive en una tabla separada de `tdr_items` porque los ítems de una extracción confirmada son inmutables, mientras que el responsable debe poder cambiarse después de confirmar. Un trabajador puede tener como máximo un usuario (`app_users.worker_id`); el empleado de campo trabaja sobre los ítems de su trabajador, de modo que reasignar un ítem cambia de inmediato quién puede verlo. Un trabajador con asignaciones o con usuario no se borra; se desactiva.
 

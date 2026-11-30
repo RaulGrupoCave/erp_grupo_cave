@@ -72,8 +72,8 @@ interface MatrixDisplayRow {
   unidad: string | null;
   dias: string;
   observacion: string | null;
-  responsible: string | null;
-  responsibleId: string | null;
+  /** Responsables del ítem (uno o varios). */
+  assigned: { id: string; name: string }[];
 }
 
 const SUBTITLE =
@@ -156,8 +156,7 @@ export default async function RequerimientoPage({ searchParams }: { searchParams
           unidad: item.unidad,
           dias: formatQuantity(item.dias),
           observacion: item.observacion,
-          responsible: item.workerName,
-          responsibleId: item.workerId,
+          assigned: item.workers,
         }))
       : draftItems.map((item, index) => ({
           key: item.id,
@@ -170,8 +169,7 @@ export default async function RequerimientoPage({ searchParams }: { searchParams
           unidad: item.unidad,
           dias: formatQuantity(item.dias),
           observacion: item.observacion,
-          responsible: item.workerName,
-          responsibleId: item.workerId,
+          assigned: item.workers,
         }));
   const rubroCount = new Set(rows.map((row) => row.rubro.trim().toLowerCase())).size;
   const unassigned = mode === 'confirmed' && confirmed ? confirmed.totals.unassignedCount : (editor?.unassigned ?? 0);
@@ -463,8 +461,7 @@ export default async function RequerimientoPage({ searchParams }: { searchParams
                           <ResponsibleSelect
                             itemId={row.key}
                             itemLabel={row.code}
-                            workerId={row.responsibleId}
-                            workerName={row.responsible}
+                            assigned={row.assigned}
                             workers={workers.map((worker) => ({ id: worker.id, name: worker.fullName }))}
                           />
                         </td>

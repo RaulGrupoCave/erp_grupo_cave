@@ -205,11 +205,11 @@ export const userFormSchema = z
     supplierId: value.role === 'supplier' ? value.supplierId : null,
   }));
 
-/** Cambio de responsable de un ítem: el responsable que se veía y el nuevo (vacío = sin asignar). */
+/** Añadir (`assigned: true`) o quitar un responsable de un ítem; un ítem admite varios. */
 export const responsibleChangeSchema = z.object({
   itemId: uuid('Ítem'),
-  expectedWorkerId: optionalId('Responsable'),
-  workerId: optionalId('Responsable'),
+  workerId: uuid('Responsable'),
+  assigned: z.boolean(),
 });
 
 /** Un campo de la planificación de un ítem; `version` vacía significa que aún no tiene plan. */

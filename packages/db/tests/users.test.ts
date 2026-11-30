@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  addItemResponsible,
   createEvidence,
   createPool,
   createUser,
@@ -23,7 +24,7 @@ import {
   PgErrorCode,
   recordAudit,
   recordLogin,
-  setItemResponsible,
+  removeItemResponsible,
   updateUser,
   VersionConflictError,
 } from '../src/index.ts';
@@ -124,7 +125,7 @@ describe('alcance de un empleado de campo', () => {
     expect(await isItemAssignedTo(client, itemId, mine)).toBe(false);
     expect(await listWorkerProjectIds(client, mine)).toEqual([]);
 
-    await setItemResponsible(client, itemId, null, mine);
+    await addItemResponsible(client, itemId, mine);
     expect(await isItemAssignedTo(client, itemId, mine)).toBe(true);
     expect(await isItemAssignedTo(client, itemId, other)).toBe(false);
     expect(await listWorkerProjectIds(client, mine)).toEqual([projectId]);
@@ -138,9 +139,17 @@ describe('alcance de un empleado de campo', () => {
     expect(await getMatrixTotals(client, extractionId, { workerId: other })).toMatchObject({ itemCount: 0, plannedCost: '0.00' });
     expect(await getMatrixTotals(client, extractionId)).toMatchObject({ itemCount: 1, plannedCost: '120.00' });
 
-    // Al reasignar el ítem, el acceso cambia de inmediato.
-    await setItemResponsible(client, itemId, mine, other);
+    // Con dos responsables, los dos alcanzan el ítem y los indicadores no lo cuentan dos veces.
+    await addItemResponsible(client, itemId, other);
+    expect(await isItemAssignedTo(client, itemId, mine)).toBe(true);
+    expect(await isItemAssignedTo(client, itemId, other)).toBe(true);
+    expect(await getMatrixTotals(client, extractionId, { workerId: other })).toMatchObject({ itemCount: 1, plannedCost: '120.00' });
+    expect(await getMatrixTotals(client, extractionId)).toMatchObject({ itemCount: 1, plannedCost: '120.00', responsibleCount: 2 });
+
+    // Al quitar a un responsable, su acceso cambia de inmediato.
+    await removeItemResponsible(client, itemId, mine);
     expect(await isItemAssignedTo(client, itemId, mine)).toBe(false);
+    expect(await listWorkerProjectIds(client, mine)).toEqual([]);
     expect(await listWorkerProjectIds(client, other)).toEqual([projectId]);
   });
 });

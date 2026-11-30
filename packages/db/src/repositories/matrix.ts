@@ -51,8 +51,9 @@ export interface MatrixItem {
   productoCodigo: string | null;
   productoDescripcion: string | null;
   categoria: string | null;
-  // Responsable (Requerimiento)
-  workerId: string | null;
+  // Responsables (Requerimiento): un ítem admite varios (migración 0015).
+  workers: ItemWorker[];
+  /** Nombres de los responsables separados por coma; null si no tiene ninguno. */
   workerName: string | null;
   // Planificación
   supplierId: string | null;
@@ -89,13 +90,31 @@ export interface MatrixItem {
   evidenceCount: number;
 }
 
+/** Responsable de un ítem. */
+export interface ItemWorker {
+  id: string;
+  name: string;
+}
+
+/**
+ * Subconsulta lateral con los responsables del ítem `i`: `workers` (JSON, por nombre) y
+ * `names` (nombres separados por coma, null si no hay). Siempre devuelve una fila.
+ */
+export const ITEM_WORKERS_LATERAL = `LEFT JOIN LATERAL (
+         SELECT COALESCE(json_agg(json_build_object('id', w.id, 'name', w.full_name) ORDER BY w.full_name, w.id), '[]'::json) AS workers,
+                string_agg(w.full_name, ', ' ORDER BY w.full_name, w.id) AS names
+           FROM tdr_item_assignments a
+           JOIN workers w ON w.id = a.worker_id
+          WHERE a.tdr_item_id = i.id
+       ) r ON true`;
+
 export async function listMatrixItems(db: Queryable, extractionId: string): Promise<MatrixItem[]> {
   const { rows } = await db.query<MatrixItem>(
     `SELECT i.id, i.item_number AS "itemNumber", i.rubro, i.producto, i.subproducto, i.descripcion,
             i.cant, i.unidad, i.dias, i.observacion,
             i.event_id AS "eventId", i.tdr_ref AS "tdrRef", i.producto_codigo AS "productoCodigo",
             i.producto_descripcion AS "productoDescripcion", i.categoria,
-            w.id AS "workerId", w.full_name AS "workerName",
+            r.workers, r.names AS "workerName",
             s.id AS "supplierId", s.name AS "supplierName", s.kind AS "supplierKind",
             p.planned_cost AS "plannedCost", p.unit_price AS "unitPrice", p.advance_1 AS "advance1", p.advance_2 AS "advance2",
             (p.planned_cost - p.advance_1 - p.advance_2)::numeric(14,2) AS "costBalance", p.contract_status AS "contractStatus", p.version AS "planVersion",
@@ -110,8 +129,7 @@ export async function listMatrixItems(db: Queryable, extractionId: string): Prom
             e.mount_status AS "mountStatus", e.operational_status AS "operationalStatus", e.version AS "executionVersion",
             (SELECT count(*)::int FROM item_evidences v WHERE v.tdr_item_id = i.id) AS "evidenceCount"
        FROM tdr_items i
-       LEFT JOIN tdr_item_assignments a ON a.tdr_item_id = i.id
-       LEFT JOIN workers w ON w.id = a.worker_id
+       ${ITEM_WORKERS_LATERAL}
        LEFT JOIN item_plans p ON p.tdr_item_id = i.id
        LEFT JOIN suppliers s ON s.id = p.supplier_id
        LEFT JOIN purchase_order_lines l ON l.tdr_item_id = i.id
@@ -172,18 +190,19 @@ export async function getMatrixTotals(
 ): Promise<MatrixTotals> {
   const { rows } = await db.query<MatrixTotals>(
     `WITH item AS (
-       SELECT i.id, lower(btrim(i.rubro)) AS rubro, a.worker_id, p.planned_cost, s.id AS supplier_id, s.kind,
+       SELECT i.id, lower(btrim(i.rubro)) AS rubro,
+              EXISTS (SELECT 1 FROM tdr_item_assignments a WHERE a.tdr_item_id = i.id) AS assigned, p.planned_cost, s.id AS supplier_id, s.kind,
               COALESCE(p.advance_1, 0) + COALESCE(p.advance_2, 0) AS advances,
               l.purchase_order_id, l.amount, l.paid_amount, l.id AS line_id, e.mount_status, e.operational_status,
               (SELECT count(*)::int FROM item_evidences v WHERE v.tdr_item_id = i.id) AS evidences
          FROM tdr_items i
-         LEFT JOIN tdr_item_assignments a ON a.tdr_item_id = i.id
          LEFT JOIN item_plans p ON p.tdr_item_id = i.id
          LEFT JOIN suppliers s ON s.id = p.supplier_id
          LEFT JOIN purchase_order_lines l ON l.tdr_item_id = i.id
          LEFT JOIN item_execution e ON e.tdr_item_id = i.id
         WHERE i.extraction_id = $1
-          AND ($2::uuid IS NULL OR a.worker_id = $2::uuid)
+          AND ($2::uuid IS NULL OR EXISTS (
+                SELECT 1 FROM tdr_item_assignments a WHERE a.tdr_item_id = i.id AND a.worker_id = $2::uuid))
           AND ($3::uuid IS NULL OR i.event_id = $3::uuid)
      ), payment AS (
        SELECT p.amount,
@@ -198,8 +217,10 @@ export async function getMatrixTotals(
      )
      SELECT count(*)::int AS "itemCount",
             count(DISTINCT rubro)::int AS "rubroCount",
-            count(DISTINCT worker_id)::int AS "responsibleCount",
-            (count(*) FILTER (WHERE worker_id IS NULL))::int AS "unassignedCount",
+            (SELECT count(DISTINCT a.worker_id)::int
+               FROM tdr_item_assignments a
+              WHERE a.tdr_item_id IN (SELECT id FROM item)) AS "responsibleCount",
+            (count(*) FILTER (WHERE NOT assigned))::int AS "unassignedCount",
             (count(DISTINCT supplier_id) FILTER (WHERE kind <> 'payroll'))::int AS "supplierCount",
             (count(DISTINCT supplier_id) FILTER (WHERE kind = 'holding'))::int AS "holdingSupplierCount",
             COALESCE(sum(planned_cost), 0)::numeric(14,2) AS "plannedCost",

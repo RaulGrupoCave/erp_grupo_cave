@@ -47,8 +47,7 @@ export function buildEditorData(items: readonly DraftItem[], proposal: Extractio
         observacion: asText(item.observacion),
       } satisfies Record<DraftField, string>,
       proposed: [...unchanged],
-      workerId: item.workerId,
-      workerName: item.workerName,
+      assigned: item.workers,
     };
   });
   const groups = groupByRubro(rows).map((group, index) => ({
@@ -64,7 +63,7 @@ export function buildEditorData(items: readonly DraftItem[], proposal: Extractio
     groups,
     itemCount: items.length,
     rubroCount: groups.length,
-    unassigned: items.filter((item) => item.workerId === null).length,
+    unassigned: items.filter((item) => item.workers.length === 0).length,
     proposedCount,
   };
 }

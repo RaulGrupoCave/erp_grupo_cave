@@ -8,6 +8,7 @@
  * calcula en la presentación). Las funciones que tocan varias filas deben ir en una transacción.
  */
 import { randomUUID } from 'node:crypto';
+import { ITEM_WORKERS_LATERAL, type ItemWorker } from './matrix.ts';
 import { buildSet, VersionConflictError, type Queryable } from './shared.ts';
 
 /** Proveedor con el que se registra una matriz empezada a mano (D-1). */
@@ -69,7 +70,9 @@ export interface DraftItem extends DraftItemInput {
   itemNumber: number;
   source: 'ai' | 'manual';
   sourceIndex: number | null;
-  workerId: string | null;
+  /** Responsables del ítem (un ítem admite varios; migración 0015). */
+  workers: ItemWorker[];
+  /** Nombres de los responsables separados por coma; null si no tiene ninguno. */
   workerName: string | null;
   version: number;
 }
@@ -104,11 +107,10 @@ export async function projectHasConfirmedMatrix(db: Queryable, projectId: string
 export async function listDraftItems(db: Queryable, extractionId: string): Promise<DraftItem[]> {
   const { rows } = await db.query<DraftItem>(
     `SELECT i.id, i.item_number AS "itemNumber", i.rubro, i.producto, i.subproducto, i.descripcion, i.cant, i.unidad,
-            i.dias, i.observacion, i.source, i.source_index AS "sourceIndex", w.id AS "workerId", w.full_name AS "workerName",
+            i.dias, i.observacion, i.source, i.source_index AS "sourceIndex", r.workers, r.names AS "workerName",
             i.version
        FROM tdr_items i
-       LEFT JOIN tdr_item_assignments a ON a.tdr_item_id = i.id
-       LEFT JOIN workers w ON w.id = a.worker_id
+       ${ITEM_WORKERS_LATERAL}
       WHERE i.extraction_id = $1
       ORDER BY i.item_number`,
     [extractionId],

@@ -522,7 +522,7 @@ describe('trabajadores y responsables', () => {
     expect(await insert('R', ' ')).toBe(PgErrorCode.checkViolation);
   });
 
-  it('asigna un solo responsable por ítem, solo trabajadores activos', async () => {
+  it('asigna varios responsables por ítem, sin repetir, solo trabajadores activos', async () => {
     const { projectId } = await seedProject();
     const itemId = await seedItem(await seedExtraction(await seedDocument(projectId), 'processed'), 1);
     const inactive = await seedWorker(false);
@@ -537,6 +537,10 @@ describe('trabajadores y responsables', () => {
     expect(await failureCode(`INSERT INTO tdr_item_assignments (tdr_item_id, worker_id) VALUES ($1, $2)`, [itemId, worker])).toBe(
       PgErrorCode.uniqueViolation,
     );
+    // Un segundo responsable en el mismo ítem (migración 0015).
+    await client.query(`INSERT INTO tdr_item_assignments (tdr_item_id, worker_id) VALUES ($1, $2)`, [itemId, await seedWorker()]);
+    const { rows } = await client.query<{ total: number }>(`SELECT count(*)::int AS total FROM tdr_item_assignments WHERE tdr_item_id = $1`, [itemId]);
+    expect(rows[0]?.total).toBe(2);
   });
 
   it('permite cambiar el responsable después de confirmar la extracción', async () => {

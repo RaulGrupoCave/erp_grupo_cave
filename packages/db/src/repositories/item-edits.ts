@@ -13,36 +13,23 @@ export async function getItemProjectId(db: Queryable, itemId: string): Promise<s
 }
 
 /**
- * Asigna, cambia o quita (workerId = null) el responsable de un ítem. `expectedWorkerId` es el
- * responsable que el usuario veía: si ya no coincide, no se pisa el cambio de otra persona.
+ * Añade un responsable a un ítem (un ítem admite varios; migración 0015). Devuelve false si ya
+ * lo era: repetir la operación no cambia nada, así que dos personas pueden asignar a la vez.
  * La base solo admite trabajadores activos (trigger de tdr_item_assignments).
  */
-export async function setItemResponsible(
-  db: Queryable,
-  itemId: string,
-  expectedWorkerId: string | null,
-  workerId: string | null,
-): Promise<void> {
-  if (expectedWorkerId === workerId) return;
-  if (expectedWorkerId === null) {
-    try {
-      await db.query(`INSERT INTO tdr_item_assignments (tdr_item_id, worker_id) VALUES ($1, $2)`, [itemId, workerId]);
-    } catch (error) {
-      // Otra persona asignó un responsable mientras tanto.
-      if (getPgErrorCode(error) === PgErrorCode.uniqueViolation) throw new VersionConflictError('tdr_item_assignments', itemId);
-      throw error;
-    }
-    return;
-  }
-  const { rowCount } =
-    workerId === null
-      ? await db.query(`DELETE FROM tdr_item_assignments WHERE tdr_item_id = $1 AND worker_id = $2`, [itemId, expectedWorkerId])
-      : await db.query(`UPDATE tdr_item_assignments SET worker_id = $3 WHERE tdr_item_id = $1 AND worker_id = $2`, [
-          itemId,
-          expectedWorkerId,
-          workerId,
-        ]);
-  if (rowCount !== 1) throw new VersionConflictError('tdr_item_assignments', itemId);
+export async function addItemResponsible(db: Queryable, itemId: string, workerId: string): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `INSERT INTO tdr_item_assignments (tdr_item_id, worker_id) VALUES ($1, $2)
+     ON CONFLICT (tdr_item_id, worker_id) DO NOTHING`,
+    [itemId, workerId],
+  );
+  return rowCount === 1;
+}
+
+/** Quita un responsable de un ítem. Devuelve false si ya no lo era. */
+export async function removeItemResponsible(db: Queryable, itemId: string, workerId: string): Promise<boolean> {
+  const { rowCount } = await db.query(`DELETE FROM tdr_item_assignments WHERE tdr_item_id = $1 AND worker_id = $2`, [itemId, workerId]);
+  return rowCount === 1;
 }
 
 export interface ItemPlanInput {
@@ -119,14 +106,14 @@ export interface BulkAssignTarget {
   eventId: string | null;
   /** Limita a un producto (rubro) del evento; null = todos. */
   rubro: string | null;
-  /** Solo los ítems que todavía no tienen responsable. */
+  /** Solo los ítems que todavía no tienen ningún responsable. */
   onlyUnassigned: boolean;
 }
 
 /**
- * Asigna un mismo responsable a los ítems de un evento (o de uno de sus productos) dentro de
- * una matriz. Devuelve los ítems cuyo responsable cambió. La base solo admite trabajadores
- * activos (trigger de tdr_item_assignments).
+ * Añade un mismo responsable a los ítems de un evento (o de uno de sus productos) dentro de
+ * una matriz, sin quitar los que ya tengan. Devuelve los ítems a los que se añadió. La base
+ * solo admite trabajadores activos (trigger de tdr_item_assignments).
  */
 export async function assignResponsibleBulk(
   db: Queryable,
@@ -138,12 +125,11 @@ export async function assignResponsibleBulk(
     `INSERT INTO tdr_item_assignments (tdr_item_id, worker_id)
      SELECT i.id, $5::uuid
        FROM tdr_items i
-       LEFT JOIN tdr_item_assignments a ON a.tdr_item_id = i.id
       WHERE i.extraction_id = $1
         AND i.event_id IS NOT DISTINCT FROM $2::uuid
         AND ($3::text IS NULL OR lower(btrim(i.rubro)) = lower(btrim($3::text)))
-        AND (a.tdr_item_id IS NULL OR (NOT $4::boolean AND a.worker_id <> $5::uuid))
-     ON CONFLICT (tdr_item_id) DO UPDATE SET worker_id = EXCLUDED.worker_id
+        AND (NOT $4::boolean OR NOT EXISTS (SELECT 1 FROM tdr_item_assignments a WHERE a.tdr_item_id = i.id))
+     ON CONFLICT (tdr_item_id, worker_id) DO NOTHING
      RETURNING tdr_item_id AS id`,
     [extractionId, target.eventId, target.rubro, target.onlyUnassigned, workerId],
   );

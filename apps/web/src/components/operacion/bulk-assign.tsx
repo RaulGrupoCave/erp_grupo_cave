@@ -5,8 +5,8 @@ import { assignResponsibleToEvent } from '@/server/actions/planning';
 import type { Option } from './inline';
 
 /**
- * Responsable en bloque: asigna un mismo trabajador a los ítems del evento que se está viendo,
- * o solo a los de uno de sus productos. Sirve para que el encargado de un evento alcance sus
+ * Responsable en bloque: añade un mismo trabajador a los ítems del evento que se está viendo,
+ * o solo a los de uno de sus productos, sin quitar a los responsables que ya tengan. Sirve para que el encargado de un evento alcance sus
  * ítems (y pueda subir sus fotografías) sin asignarlos uno por uno.
  */
 export function BulkAssign({
@@ -35,7 +35,7 @@ export function BulkAssign({
     const scope = rubro ? `del producto «${rubro}»` : `de ${eventName}`;
     if (
       !onlyUnassigned &&
-      !window.confirm(`Se reemplazará el responsable de TODOS los ítems ${scope} por ${worker.name}, también los que ya tienen uno. ¿Continuar?`)
+      !window.confirm(`${worker.name} se añadirá como responsable de TODOS los ítems ${scope}, junto a los responsables que ya tengan. ¿Continuar?`)
     ) {
       return;
     }

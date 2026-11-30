@@ -25,7 +25,7 @@ const RULE_MESSAGES: Record<BusinessRuleError['rule'], string> = {
 /** Mensajes de las reglas que la base aplica con triggers (por nombre de tabla). */
 const CHECK_MESSAGES: Record<string, string> = {
   tdr_item_assignments: 'Ese trabajador está desactivado y no puede ser responsable.',
-  tdr_items: 'Esta matriz ya está confirmada y no se puede modificar (solo su responsable).',
+  tdr_items: 'Esta matriz ya está confirmada y no se puede modificar (solo sus responsables).',
 };
 
 /** Reglas de la etapa D (matriz editable y confirmación). */

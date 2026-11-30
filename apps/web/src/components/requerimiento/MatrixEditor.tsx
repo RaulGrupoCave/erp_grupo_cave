@@ -21,8 +21,8 @@ export interface EditorRow {
   values: Record<DraftField, string>;
   /** Campos que siguen tal como los propuso la IA (se ven en violeta, D-5). */
   proposed: DraftField[];
-  workerId: string | null;
-  workerName: string | null;
+  /** Responsables del ítem (uno o varios). */
+  assigned: Option[];
   first: boolean;
   last: boolean;
 }
@@ -127,7 +127,7 @@ function DraftRow({ row, workers }: { row: EditorRow; workers: Option[] }) {
       <td className="num">{cell('dias', 'Días', { className: NUMBER_INPUT })}</td>
       <td>{cell('observacion', 'Observaciones', { multiline: true })}</td>
       <td className="whitespace-nowrap">
-        <ResponsibleSelect itemId={row.id} itemLabel={row.code} workerId={row.workerId} workerName={row.workerName} workers={workers} />
+        <ResponsibleSelect itemId={row.id} itemLabel={row.code} assigned={row.assigned} workers={workers} />
       </td>
       <td className="whitespace-nowrap">
         <div className="flex gap-1">

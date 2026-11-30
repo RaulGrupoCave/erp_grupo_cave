@@ -15,6 +15,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "db:users:example": "node --env-file=../../.env scripts/example-users.ts",
+    "db:assign:all": "node --env-file=../../.env scripts/assign-all.ts",
     "db:migrate:supabase": "node --env-file=../../.env scripts/migrate.ts --target=supabase",
     "db:status:supabase": "node --env-file=../../.env scripts/migrate.ts --status --target=supabase",
     "db:supabase:setup": "node --env-file=../../.env scripts/supabase-setup.ts"

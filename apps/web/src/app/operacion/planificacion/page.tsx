@@ -105,8 +105,7 @@ function MatrixTable({
                     <PlanCells
                       itemId={item.id}
                       itemLabel={item.code}
-                      workerId={item.workerId}
-                      workerName={item.workerName}
+                      assigned={item.workers}
                       workers={workers}
                       supplierId={item.supplierId}
                       supplierName={item.supplierName}

@@ -2,12 +2,13 @@
 
 import { revalidatePath } from 'next/cache';
 import {
+  addItemResponsible,
   assignResponsibleBulk,
   getConfirmedMatrix,
   getItemProjectId,
   listProjectEvents,
+  removeItemResponsible,
   saveItemPlan,
-  setItemResponsible,
   withTransaction,
 } from '@erp/db';
 import type { InlineResult } from '@/lib/action-state';
@@ -18,18 +19,19 @@ import { bulkResponsibleSchema, firstIssue, planChangeSchema, responsibleChangeS
 
 const ITEM_GONE = 'El ítem ya no existe. Recarga la página.';
 
-/** Asigna, cambia o quita el responsable de un ítem (se permite con la matriz confirmada). */
+/** Añade o quita un responsable de un ítem, que admite varios (se permite con la matriz confirmada). */
 export async function assignResponsible(input: unknown): Promise<InlineResult> {
   const parsed = responsibleChangeSchema.safeParse(input);
   if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) };
-  const { itemId, expectedWorkerId, workerId } = parsed.data;
+  const { itemId, workerId, assigned } = parsed.data;
   const auth = await authorize('items.assign', { itemId });
   if (!auth.ok) return auth;
   try {
     if ((await getItemProjectId(db(), itemId)) === null) return { ok: false, message: ITEM_GONE };
     await withTransaction(db(), async (tx) => {
-      await setItemResponsible(tx, itemId, expectedWorkerId, workerId);
-      await audit(tx, auth.user, 'item.assign', 'tdr_items', itemId, { workerId });
+      // Repetir el mismo cambio (doble clic u otra persona a la vez) no modifica nada ni deja historial.
+      const changed = assigned ? await addItemResponsible(tx, itemId, workerId) : await removeItemResponsible(tx, itemId, workerId);
+      if (changed) await audit(tx, auth.user, assigned ? 'item.assign' : 'item.unassign', 'tdr_items', itemId, { workerId });
     });
   } catch (error) {
     return { ok: false, message: toUserMessage(error) };
@@ -64,8 +66,8 @@ export async function updateItemPlan(input: unknown): Promise<InlineResult> {
 }
 
 /**
- * Asigna un mismo responsable a los ítems de un evento del proyecto (o de uno de sus
- * productos). Solo el superusuario. Devuelve cuántos ítems cambiaron.
+ * Añade un mismo responsable a los ítems de un evento del proyecto (o de uno de sus
+ * productos), sin quitar los que ya tengan. Solo el superusuario. Devuelve cuántos ítems cambiaron.
  */
 export async function assignResponsibleToEvent(input: unknown): Promise<InlineResult & { changed?: number }> {
   const parsed = bulkResponsibleSchema.safeParse(input);

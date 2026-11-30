@@ -95,13 +95,14 @@ export async function loadMatrixView(projectId: string, user?: SessionUser, even
   const rows = await listMatrixItems(db(), matrix.extractionId);
   // Sin evento pedido, el empleado de campo empieza en el primer evento donde tiene ítems.
   const requested = Array.isArray(evento) ? evento[0] : evento;
-  const own = workerId && !requested ? new Set(rows.filter((row) => row.workerId === workerId).map((row) => row.eventId)) : null;
+  const isMine = (row: { workers: { id: string }[] }) => row.workers.some((worker) => worker.id === workerId);
+  const own = workerId && !requested ? new Set(rows.filter(isMine).map((row) => row.eventId)) : null;
   const event = pickEvent(own ? [...events.filter((candidate) => own.has(candidate.id)), ...events] : events, evento);
   const totals = await getMatrixTotals(db(), matrix.extractionId, { workerId, eventId: event?.id ?? null });
   const numbering = matrixCodes(rows);
   const all = rows.map((row, index) => ({ ...row, code: numbering[index] ?? String(row.itemNumber) }));
   const inEvent = event ? all.filter((item) => item.eventId === event.id) : all;
-  const items = scope.kind === 'all' ? inEvent : inEvent.filter((item) => scope.kind === 'worker' && item.workerId === scope.workerId);
+  const items = scope.kind === 'all' ? inEvent : inEvent.filter((item) => scope.kind === 'worker' && isMine(item));
   return {
     matrix,
     items,

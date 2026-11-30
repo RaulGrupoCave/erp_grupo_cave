@@ -15,18 +15,20 @@ const ITEM = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
 
 describe('cambio de responsable', () => {
-  it('convierte el valor vacío en «sin asignar»', () => {
-    expect(responsibleChangeSchema.parse({ itemId: ITEM, expectedWorkerId: '', workerId: OTHER })).toEqual({
-      itemId: ITEM,
-      expectedWorkerId: null,
-      workerId: OTHER,
-    });
-    expect(responsibleChangeSchema.parse({ itemId: ITEM, expectedWorkerId: OTHER, workerId: '' }).workerId).toBeNull();
+  it('acepta añadir y quitar un responsable', () => {
+    expect(responsibleChangeSchema.parse({ itemId: ITEM, workerId: OTHER, assigned: true })).toEqual({ itemId: ITEM, workerId: OTHER, assigned: true });
+    expect(responsibleChangeSchema.parse({ itemId: ITEM, workerId: OTHER, assigned: false }).assigned).toBe(false);
+  });
+
+  it('exige el trabajador y si se añade o se quita', () => {
+    expect(responsibleChangeSchema.safeParse({ itemId: ITEM, workerId: '', assigned: true }).success).toBe(false);
+    expect(responsibleChangeSchema.safeParse({ itemId: ITEM, workerId: OTHER }).success).toBe(false);
+    expect(responsibleChangeSchema.safeParse({ itemId: ITEM, workerId: OTHER, assigned: 'true' }).success).toBe(false);
   });
 
   it('rechaza identificadores que no son UUID', () => {
-    expect(responsibleChangeSchema.safeParse({ itemId: 'x', expectedWorkerId: '', workerId: OTHER }).success).toBe(false);
-    expect(responsibleChangeSchema.safeParse({ itemId: ITEM, expectedWorkerId: '', workerId: "1'; DROP TABLE workers" }).success).toBe(false);
+    expect(responsibleChangeSchema.safeParse({ itemId: 'x', workerId: OTHER, assigned: true }).success).toBe(false);
+    expect(responsibleChangeSchema.safeParse({ itemId: ITEM, workerId: "1'; DROP TABLE workers", assigned: true }).success).toBe(false);
     expect(responsibleChangeSchema.safeParse(null).success).toBe(false);
   });
 });

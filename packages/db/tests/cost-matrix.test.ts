@@ -267,10 +267,10 @@ describe('responsable en bloque', () => {
     expect(second).toHaveLength(1);
     expect(await names()).toEqual(['PRUEBA Ana', 'PRUEBA Ana', 'PRUEBA Luis', null, null]);
 
-    // Todo el evento A, reemplazando; el evento B no cambia.
+    // Todo el evento A: se añade a los que ya tenían responsable; el evento B no cambia.
     const third = await assignResponsibleBulk(client, result.extractionId, { eventId: events[0]!.id, rubro: null, onlyUnassigned: false }, luis);
     expect(third).toHaveLength(2);
-    expect(await names()).toEqual(['PRUEBA Luis', 'PRUEBA Luis', 'PRUEBA Luis', null, null]);
+    expect(await names()).toEqual(['PRUEBA Ana, PRUEBA Luis', 'PRUEBA Ana, PRUEBA Luis', 'PRUEBA Luis', null, null]);
     expect(await assignResponsibleBulk(client, result.extractionId, { eventId: events[0]!.id, rubro: null, onlyUnassigned: false }, luis)).toEqual([]);
   });
 

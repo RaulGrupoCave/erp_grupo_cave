@@ -16,6 +16,7 @@
     "db:convert:paid": "pnpm --filter web run db:convert:paid",
     "db:import:matrix": "pnpm --filter web run db:import:matrix",
     "db:users:example": "pnpm --filter @erp/db run db:users:example",
+    "db:assign:all": "pnpm --filter @erp/db run db:assign:all",
     "test:db": "pnpm --filter @erp/db run test",
     "typecheck": "pnpm -r run typecheck",
     "dev": "pnpm --filter web dev",

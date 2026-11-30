@@ -33,6 +33,7 @@ export {
   type ConfirmedMatrix,
   type MatrixItem,
   type MatrixTotals,
+  type ItemWorker,
 } from './matrix.ts';
 export {
   listActivities,
@@ -49,7 +50,8 @@ export {
 export { listSuppliers, getSupplier, createSupplier, updateSupplier, type Supplier, type SupplierInput } from './suppliers.ts';
 export {
   getItemProjectId,
-  setItemResponsible,
+  addItemResponsible,
+  removeItemResponsible,
   saveItemPlan,
   assignResponsibleBulk,
   type ItemPlanInput,

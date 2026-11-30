@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  addItemResponsible,
+  getMatrixTotals,
   createPool,
   createSupplier,
   getItemProjectId,
@@ -21,7 +23,7 @@ import {
   loadDbConfig,
   PgErrorCode,
   saveItemPlan,
-  setItemResponsible,
+  removeItemResponsible,
   updateSupplier,
   VersionConflictError,
 } from '../src/index.ts';
@@ -90,38 +92,47 @@ const worker = (name: string, active = true) =>
   id(`INSERT INTO workers (full_name, active) VALUES ($1, $2) RETURNING id`, [name, active]);
 
 describe('responsable de un ítem', () => {
-  it('asigna, cambia y quita el responsable de una matriz confirmada', async () => {
+  it('añade y quita varios responsables en una matriz confirmada', async () => {
     const { extractionId, itemId } = await seed();
     const first = await worker('Persona Uno');
     const second = await worker('Persona Dos');
-    const current = async () => (await listMatrixItems(client, extractionId))[0]?.workerName ?? null;
+    const current = async () => (await listMatrixItems(client, extractionId))[0]!;
 
-    await setItemResponsible(client, itemId, null, first);
-    expect(await current()).toBe('Persona Uno');
-    await setItemResponsible(client, itemId, first, second);
-    expect(await current()).toBe('Persona Dos');
-    await setItemResponsible(client, itemId, second, second);
-    expect(await current()).toBe('Persona Dos');
-    await setItemResponsible(client, itemId, second, null);
-    expect(await current()).toBeNull();
+    expect(await current()).toMatchObject({ workers: [], workerName: null });
+    expect(await addItemResponsible(client, itemId, first)).toBe(true);
+    expect((await current()).workerName).toBe('Persona Uno');
+    expect(await addItemResponsible(client, itemId, second)).toBe(true);
+    // Varios responsables no duplican el ítem; se ordenan por nombre.
+    expect(await listMatrixItems(client, extractionId)).toHaveLength(1);
+    expect(await current()).toMatchObject({
+      workers: [
+        { id: second, name: 'Persona Dos' },
+        { id: first, name: 'Persona Uno' },
+      ],
+      workerName: 'Persona Dos, Persona Uno',
+    });
+    expect(await getMatrixTotals(client, extractionId)).toMatchObject({ itemCount: 1, responsibleCount: 2, unassignedCount: 0 });
+    expect(await removeItemResponsible(client, itemId, first)).toBe(true);
+    expect((await current()).workerName).toBe('Persona Dos');
+    expect(await removeItemResponsible(client, itemId, second)).toBe(true);
+    expect(await current()).toMatchObject({ workers: [], workerName: null });
+    expect(await getMatrixTotals(client, extractionId)).toMatchObject({ itemCount: 1, responsibleCount: 0, unassignedCount: 1 });
   });
 
-  it('no pisa el cambio de otra persona', async () => {
+  it('repetir un cambio no hace nada', async () => {
     const { itemId } = await seed();
     const first = await worker('Persona Uno');
-    const second = await worker('Persona Dos');
-    await setItemResponsible(client, itemId, null, first);
-    // Quien veía el ítem sin responsable, o con otro, llega tarde.
-    expect(await failure(() => setItemResponsible(client, itemId, null, second))).toBeInstanceOf(VersionConflictError);
-    expect(await failure(() => setItemResponsible(client, itemId, second, null))).toBeInstanceOf(VersionConflictError);
-    expect(await failure(() => setItemResponsible(client, itemId, second, first))).toBeInstanceOf(VersionConflictError);
+    expect(await addItemResponsible(client, itemId, first)).toBe(true);
+    expect(await addItemResponsible(client, itemId, first)).toBe(false);
+    expect(await removeItemResponsible(client, itemId, first)).toBe(true);
+    expect(await removeItemResponsible(client, itemId, first)).toBe(false);
   });
 
   it('rechaza trabajadores desactivados o inexistentes', async () => {
     const { itemId } = await seed();
     const inactive = await worker('Persona inactiva', false);
-    expect(getPgErrorCode(await failure(() => setItemResponsible(client, itemId, null, inactive)))).toBe(PgErrorCode.checkViolation);
-    expect(getPgErrorCode(await failure(() => setItemResponsible(client, itemId, null, randomUUID())))).toBe(
+    expect(getPgErrorCode(await failure(() => addItemResponsible(client, itemId, inactive)))).toBe(PgErrorCode.checkViolation);
+    expect(getPgErrorCode(await failure(() => addItemResponsible(client, itemId, randomUUID())))).toBe(
       PgErrorCode.foreignKeyViolation,
     );
   });

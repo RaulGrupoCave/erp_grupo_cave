@@ -61,46 +61,70 @@ export function withCurrent(options: Option[], currentId: string | null, current
 
 export const SELECT_CLASS = 'field min-w-37.5 !py-1.25 disabled:opacity-60';
 
-/** Responsable de un ítem: lista de trabajadores activos; se guarda al elegir. */
+/**
+ * Responsables de un ítem (uno o varios): cada uno se muestra con una ✕ para quitarlo y la
+ * lista añade otro trabajador activo. Cada cambio se guarda al hacerlo.
+ */
 export function ResponsibleSelect({
   itemId,
   itemLabel,
-  workerId,
-  workerName,
+  assigned,
   workers,
 }: {
   itemId: string;
   itemLabel: string;
-  workerId: string | null;
-  workerName: string | null;
+  /** Responsables actuales del ítem. */
+  assigned: Option[];
+  /** Trabajadores activos que se pueden añadir. */
   workers: Option[];
 }) {
   const { pending, error, save } = useInlineSave<'worker'>();
-  const [draft, setDraft] = useState('');
   const canAssign = useCan('items.assign');
-  if (!canAssign) return <span>{workerName ?? 'Sin asignar'}</span>;
+  if (!canAssign) return <span>{assigned.length ? assigned.map((worker) => worker.name).join(', ') : 'Sin asignar'}</span>;
+  const taken = new Set(assigned.map((worker) => worker.id));
+  const available = workers.filter((worker) => !taken.has(worker.id));
+  const change = (workerId: string, add: boolean) => save('worker', () => assignResponsible({ itemId, workerId, assigned: add }));
   return (
-    <>
-      <select
-        className={SELECT_CLASS}
-        aria-label={`Responsable del ítem ${itemLabel}`}
-        value={pending ? draft : (workerId ?? '')}
-        disabled={pending}
-        onChange={(event) => {
-          const next = event.target.value;
-          setDraft(next);
-          save('worker', () => assignResponsible({ itemId, expectedWorkerId: workerId ?? '', workerId: next }));
-        }}
-      >
-        <option value="">Sin asignar</option>
-        {withCurrent(workers, workerId, workerName, 'inactivo').map((worker) => (
-          <option key={worker.id} value={worker.id}>
-            {worker.name}
-          </option>
-        ))}
-      </select>
+    <div className="flex min-w-37.5 flex-col items-start gap-1">
+      {assigned.length ? (
+        <ul className="flex flex-wrap gap-1">
+          {assigned.map((worker) => (
+            <li key={worker.id} className="inline-flex items-center gap-1 rounded-full border border-line bg-bg py-0.5 pr-1 pl-2 text-xs whitespace-nowrap">
+              {worker.name}
+              <button
+                type="button"
+                className="rounded-full px-1 leading-none text-mut hover:text-ba disabled:opacity-60"
+                aria-label={`Quitar a ${worker.name} del ítem ${itemLabel}`}
+                title="Quitar"
+                disabled={pending}
+                onClick={() => change(worker.id, false)}
+              >
+                ✕
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {available.length || !assigned.length ? (
+        <select
+          className={SELECT_CLASS}
+          aria-label={`Añadir responsable al ítem ${itemLabel}`}
+          value=""
+          disabled={pending}
+          onChange={(event) => {
+            if (event.target.value) change(event.target.value, true);
+          }}
+        >
+          <option value="">{assigned.length ? '+ Añadir responsable' : 'Sin asignar'}</option>
+          {available.map((worker) => (
+            <option key={worker.id} value={worker.id}>
+              {worker.name}
+            </option>
+          ))}
+        </select>
+      ) : null}
       <InlineError message={error?.message} />
-    </>
+    </div>
   );
 }
 
@@ -248,8 +272,7 @@ export const amountText = (amount: string | null) => (amount === null ? '' : for
 export function PlanCells({
   itemId,
   itemLabel,
-  workerId,
-  workerName,
+  assigned,
   workers,
   supplierId,
   supplierName,
@@ -260,8 +283,7 @@ export function PlanCells({
 }: {
   itemId: string;
   itemLabel: string;
-  workerId: string | null;
-  workerName: string | null;
+  assigned: Option[];
   workers: Option[];
   supplierId: string | null;
   supplierName: string | null;
@@ -285,7 +307,7 @@ export function PlanCells({
   return (
     <>
       <td>
-        <ResponsibleSelect itemId={itemId} itemLabel={itemLabel} workerId={workerId} workerName={workerName} workers={workers} />
+        <ResponsibleSelect itemId={itemId} itemLabel={itemLabel} assigned={assigned} workers={workers} />
       </td>
       <td>
         {canCost ? (

@@ -216,7 +216,7 @@ export function EventMatrixTable({
                       />
                     ) : null}
                     <td className="whitespace-nowrap">
-                      <ResponsibleSelect itemId={item.id} itemLabel={item.code} workerId={item.workerId} workerName={item.workerName} workers={workers} />
+                      <ResponsibleSelect itemId={item.id} itemLabel={item.code} assigned={item.workers} workers={workers} />
                     </td>
                   </tr>
               ))}
