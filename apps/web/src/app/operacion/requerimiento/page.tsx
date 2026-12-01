@@ -37,7 +37,7 @@ import { itemCodes } from '@/lib/numbering';
 import { can } from '@/domain/access/permissions';
 import { projectValueToForm } from '@/lib/project-value';
 import { requirePageUser } from '@/server/auth';
-import { getCurrentProject } from '@/server/current-project';
+import { getCurrentProject, requestedEvent } from '@/server/current-project';
 import { db } from '@/server/db';
 import { DRAFT_MESSAGES } from '@/server/errors';
 import { aiStatus, sweepInterruptedExtractions } from '@/server/extraction-runner';
@@ -129,7 +129,7 @@ export default async function RequerimientoPage({ searchParams }: { searchParams
   }
 
   // Matriz confirmada vigente del proyecto (con responsable por ítem) y sus cotizaciones.
-  const confirmed = await loadMatrixView(project.id, user, (await searchParams).evento);
+  const confirmed = await loadMatrixView(project.id, user, await requestedEvent((await searchParams).evento));
   const [quoteRequests, quoteLines] = confirmed && can(user.role, 'quotes.read')
     ? await Promise.all([listQuoteRequests(db(), project.id), listQuoteLines(db(), project.id)])
     : [[], []];

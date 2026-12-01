@@ -12,7 +12,7 @@ import { CHECK_RESULT, ITEM_PAYMENT_STATUS } from '@/lib/labels';
 import { executionReportHref } from '@/lib/matrix-pdf';
 import { can } from '@/domain/access/permissions';
 import { requirePageUser } from '@/server/auth';
-import { getCurrentProject } from '@/server/current-project';
+import { getCurrentProject, requestedEvent } from '@/server/current-project';
 import { db } from '@/server/db';
 import { loadMatrixView } from '@/server/matrix';
 
@@ -37,7 +37,7 @@ export default async function EjecucionPage({ searchParams }: { searchParams: Pr
   const canUpload = can(user.role, 'evidence.upload');
   const project = await getCurrentProject();
   if (!project) return <ModuleEmpty title={TITLE} subtitle={SUBTITLE} reason="project" canCreate={canCreate} />;
-  const view = await loadMatrixView(project.id, user, (await searchParams).evento);
+  const view = await loadMatrixView(project.id, user, await requestedEvent((await searchParams).evento));
   if (!view) return <ModuleEmpty title={TITLE} subtitle={SUBTITLE} reason="matrix" canCreate={canCreate} />;
 
   // Con alcance (campo), solo los controles previos que tiene a cargo.

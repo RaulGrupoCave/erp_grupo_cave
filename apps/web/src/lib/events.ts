@@ -11,3 +11,13 @@ export function pickEvent<T extends { id: string }>(events: readonly T[], reques
   if (events.length === 0 || value === ALL_EVENTS) return null;
   return events.find((event) => event.id === value) ?? events[0] ?? null;
 }
+
+/** Cookie con el último evento abierto en Operación (lo escribe `proxy.ts`). */
+export const EVENT_COOKIE = 'erp_evento';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Valor de `?evento=` que vale la pena recordar: un identificador de evento o `ALL_EVENTS`. */
+export function isEventValue(value: string | null | undefined): value is string {
+  return !!value && (value === ALL_EVENTS || UUID.test(value));
+}

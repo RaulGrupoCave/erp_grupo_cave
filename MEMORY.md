@@ -38,6 +38,7 @@
 - Supabase Auth: tras `updateUser`, `refreshSession()`. Tras mover rutas, borrar `apps/web/.next/dev/types`. Con dos `--env-file`, gana el último.
 - El usuario también edita datos: no «restaurar» lo que no cambié yo.
 - Scripts `.ps1` para Windows PowerShell 5.1: UTF-8 **con BOM** (si no, rompe las tildes) y `$ErrorActionPreference='Continue'` alrededor de comandos nativos que escriben en stderr (pnpm). El modo automático rechaza `db:migrate:supabase` aunque no haya pendientes.
+- Evento elegido: `proxy.ts` lo guarda en la cookie `erp_evento` y `requestedEvent()` lo usa si la dirección no trae `?evento=` (el menú lateral no lo lleva; antes volvía a Quito).
 - Celular: medidas en rem; punto de corte `shell:`; comprobar `scrollWidth === innerWidth` a 375 px.
 
 ## 7. Próximos pasos

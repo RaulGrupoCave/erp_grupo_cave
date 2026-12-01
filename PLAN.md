@@ -8,6 +8,7 @@ Solo lo pendiente. Lo terminado se retiró el 2026-11-30: sus decisiones vigente
 | --- | --- |
 | **Respaldos de Supabase: base y archivos (parte S8)** | **Implementado (2026-11-30); falta la puesta en marcha del usuario:** la carpeta de destino, la tarea semanal y la base `erp_restauracion` para la restauración de prueba. Detalle abajo |
 | Publicación y prueba en celular (parte S7) | **Por confirmar.** El código está en Netlify según el historial (`a13cb21`, `39620ab`); `68aea7f` no se ha subido. Faltan el subdominio y la prueba de ingreso y fotos desde un celular real |
+| Fotos en lote ubicadas con IA en Ejecución (parte IA2) | **Propuesto (2026-12-01)**, pendiente de aprobación y de las decisiones IA2-D1…D5. Detalle abajo |
 | Adaptador de IA (etapa C, subfase 1.3) | **Bloqueado:** el usuario debe elegir proveedor y tener clave de API |
 | Crear actividades y controles previos (parte O1) | **Completado (2026-11-30)**; `0016` aplicada en Supabase el 2026-11-30. **Pendiente:** commit y publicación del código. Detalle abajo |
 | Validación (subfase 1.5) | **Sin plan:** TDR reales de distinto formato; criterios de calidad acordados con la empresa. Depende de la IA |
@@ -22,6 +23,72 @@ Cada punto necesita su propio plan y aprobación.
 3. **Operación mínima (parte O1)** — crear actividades y controles previos para ejecutar un evento real dentro del sistema. Plan propuesto el 2026-11-30.
 4. **IA** — proveedor, clave, SDK y adaptador; autorizar el envío de TDR reales.
 5. **Validación (1.5)** y piloto.
+
+---
+
+## Tarea propuesta: subir fotos en lote y ubicarlas con IA en Ejecución (parte IA2, 2026-12-01)
+
+| Campo | Valor |
+| --- | --- |
+| Estado | **Propuesto** (pendiente de aprobación del usuario) |
+| Pedido | «Dejar preparado otro acceso para que, cuando la IA esté conectada, se pueda usar de inmediato: en Ejecución subir todas las imágenes y que, con un prompt, el agente las coloque en el lugar que corresponda» |
+| Alcance | Bandeja de fotos por evento en Ejecución, ubicación manual desde la bandeja (funciona ya, sin IA), y todo lo necesario para la ubicación con IA salvo el adaptador del proveedor (que llega con la etapa C) |
+| Fuera de alcance | Instalar un SDK o llamar a una IA real; reconocer fotos de comprobantes de pago; publicar evidencias al cliente (Fase 7) |
+
+### Qué hay hoy
+
+- Las fotos se suben **ítem por ítem** (`EvidenceUploader`, botón de la columna «Fotos»), con subida directa firmada a Supabase Storage y validación por contenido y hash (`server/services/evidence-upload.ts`).
+- La capa de IA (`integrations/ai/`) solo sabe extraer un TDR: `AiProviderAdapter.extract`. No hay adaptador registrado.
+
+### Cómo funcionaría
+
+1. En Ejecución, con un evento elegido, botón **«Subir fotos en lote»** → pantalla `/operacion/ejecucion/lote?evento=…`.
+2. Se eligen o toman muchas fotos a la vez (mismo cargador y misma subida directa de hoy). Quedan en una **bandeja** del evento, todavía sin ítem.
+3. Cuadro **«Indicaciones para la IA»** (texto libre, por ejemplo: «montaje del auditorio de Quito; las de pantallas LED van a video») y botón **«Ubicar con IA»**.
+4. El servidor envía a la IA: las fotos reducidas (con `sharp`, ya instalado), la lista de ítems candidatos del evento (código, rubro, producto, subproducto y descripción, sin costos ni proveedores) y las indicaciones. La IA devuelve, por foto, un ítem de esa lista o «sin ubicar», con confianza (alta, media, baja) y un motivo breve.
+5. La pantalla muestra cada foto con su **«Propuesta IA»** en violeta; el usuario la acepta, cambia el ítem con una lista o la deja en la bandeja. **«Guardar en sus ítems»** convierte las elegidas en fotografías normales del ítem (`item_evidences`), en una transacción y con `audit_log`.
+6. Sin IA configurada, el botón «Ubicar con IA» aparece desactivado con el motivo (como «Procesar TDR con IA»), y la bandeja se ubica **a mano** con la misma lista: el acceso sirve desde el primer día.
+
+### Decisiones que necesito (con recomendación)
+
+- **IA2-D1 — ¿Revisión o colocación automática?** Recomiendo **propuesta revisada**: las de confianza alta llegan ya marcadas y basta un clic en «Guardar en sus ítems»; las de media y baja, sin marcar. Alternativa: guardar directamente las de confianza alta (más rápido, pero una foto mal ubicada aparece en el informe al cliente sin que nadie la mire).
+- **IA2-D2 — ¿Quién lo usa?** Recomiendo **superusuario y empleado de campo**; al empleado de campo solo se le ofrecen como candidatos sus ítems (los mismos que ya ve). Contabilidad y proveedor, no.
+- **IA2-D3 — Límites por lote.** Recomiendo **hasta 60 fotos por lote**, reducidas a 1280 px de lado mayor para la IA (el original se guarda intacto) y enviadas en tandas de 15 fotos por llamada, con la lista de ítems en cada tanda.
+- **IA2-D4 — Privacidad.** Las fotos de eventos pueden mostrar personas. Enviarlas a un proveedor de IA requiere tu autorización expresa, igual que los TDR (`AGENTS.md` §10); hasta entonces solo se probaría con fotos sintéticas.
+- **IA2-D5 — Fotos que se quedan en la bandeja.** Recomiendo que se puedan descartar (borrado real del archivo, con historial) y que la bandeja muestre cuántas quedan pendientes en el encabezado de Ejecución.
+
+### Pasos
+
+1. **Migración `0017`** (en `erp` y `erp_test`; Supabase se aplica aparte con su aprobación):
+   - `photo_batches` (lote): proyecto, evento, indicaciones, estado (`pending`, `processing`, `processed`, `error`), proveedor, modelo, versión de prompt, respuesta original JSONB, error, uso de tokens, creado por y fechas.
+   - `photo_inbox` (foto en bandeja): lote, clave de almacenamiento (carpeta `evidencias/bandeja/…`), nombre, tipo, tamaño, sha256, ítem propuesto, confianza y motivo, y `evidence_id` cuando se guarda en un ítem. Trigger: el ítem propuesto debe ser del mismo proyecto y evento.
+   - Permisos `erp_app_all` y RLS como el resto de tablas.
+2. **Repositorios en `@erp/db`:** crear lote, registrar foto, listar bandeja, guardar propuesta, mover a `item_evidences` (reutiliza la misma clave, sin copiar el archivo; rechaza duplicados por hash como hoy) y descartar.
+3. **Contrato y prompt versionados:** `domain/evidence-placement/contract.ts` (esquema `evidence-placement-v1`, validación con referencias que solo pueden ser ítems de la lista enviada) y `prompts/evidencias-ubicacion-v1`. El contenido de las fotos y las indicaciones se tratan como datos.
+4. **Interfaz común de IA:** método opcional `placeImages` en `AiProviderAdapter` y capacidad `imageInput`. Si el adaptador no lo implementa, error controlado `unsupported` (no se degrada en silencio). El adaptador de la etapa C implementará los dos métodos.
+5. **Servicio y orquestador** (`server/services/evidence-placement.ts`, mismo patrón que la extracción del TDR): tandas, reintentos acotados, idempotencia por lote (doble clic), estado consultable.
+6. **Acciones de servidor** con `authorize` y `audit_log`: subir a la bandeja, ubicar con IA, asignar a mano, guardar en ítems, descartar. Permiso nuevo `evidence.batch` (según IA2-D2) y la prueba de cobertura actualizada.
+7. **Pantalla** del lote: cargador múltiple con «Tomar foto», indicaciones, cuadrícula de miniaturas con propuesta en violeta, lista de ítems para cambiarla, casillas y «Guardar en sus ítems». Botón y contador en Ejecución. Pensada para el celular.
+8. **Pruebas:** contrato (referencia inexistente, foto repetida, JSON inválido), servicio con un adaptador simulado (respuesta válida, incompleta, rechazo, timeout, doble clic, adaptador sin `placeImages`), permisos (campo solo con sus ítems), guardar con duplicados, migración en `erp_test`. Verificación en el navegador con la ubicación manual.
+
+### Datos, dependencias e infraestructura
+
+- Migración nueva `0017` (dos tablas, sin cambios en las existentes). Volcado previo de la base local, como siempre.
+- Sin dependencias nuevas: `sharp` ya está aprobado e instalado.
+- Supabase: aplicar `0017` y `db:supabase:setup --grants` solo cuando lo apruebes, al publicar.
+
+### Criterios de aceptación
+
+- Se suben 30 fotos de una vez a la bandeja de un evento y se ubican a mano; aparecen en sus ítems, en el contador de Ejecución y en el informe.
+- Sin IA, «Ubicar con IA» explica qué falta; con un adaptador simulado en pruebas, la propuesta aparece en violeta y nada se guarda en un ítem sin «Guardar en sus ítems».
+- El empleado de campo no puede ubicar una foto en un ítem ajeno (comprobado en el servidor).
+
+### Riesgos
+
+- **Precisión:** muchas fotos de montaje se parecen (una tarima, un toldo); por eso la revisión humana y las indicaciones del usuario. Se medirá cuando haya IA, con fotos autorizadas.
+- **Coste:** cada lote envía imágenes y la lista de ítems; las tandas y la reducción de tamaño lo acotan. Se registrará el uso de tokens por lote.
+- **Netlify:** el procesamiento corre en segundo plano en el servidor, como la extracción del TDR (R-D7); publicado puede chocar con el límite de duración de las funciones. Se revisa junto con el adaptador.
+- **Bandeja olvidada:** fotos que nunca se ubican ocupan espacio; el contador en Ejecución lo hace visible.
 
 ---
 

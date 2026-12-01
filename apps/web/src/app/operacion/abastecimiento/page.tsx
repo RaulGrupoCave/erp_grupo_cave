@@ -12,7 +12,7 @@ import { compareAmounts, percentOf, sumAmounts } from '@/lib/money';
 import { compactCodes } from '@/lib/numbering';
 import { can } from '@/domain/access/permissions';
 import { requirePageUser } from '@/server/auth';
-import { getCurrentProject } from '@/server/current-project';
+import { getCurrentProject, requestedEvent } from '@/server/current-project';
 import { db } from '@/server/db';
 import { loadMatrixView } from '@/server/matrix';
 
@@ -29,7 +29,7 @@ export default async function AbastecimientoPage({ searchParams }: { searchParam
   const canCreate = can(user.role, 'projects.write');
   const project = await getCurrentProject();
   if (!project) return <ModuleEmpty title={TITLE} subtitle={SUBTITLE} reason="project" canCreate={canCreate} />;
-  const view = await loadMatrixView(project.id, user, (await searchParams).evento);
+  const view = await loadMatrixView(project.id, user, await requestedEvent((await searchParams).evento));
   if (!view) return <ModuleEmpty title={TITLE} subtitle={SUBTITLE} reason="matrix" canCreate={canCreate} />;
 
   const [payments, orders, receipts] = await Promise.all([

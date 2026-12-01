@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bulkResponsibleSchema, firstIssue, operationalChangeSchema } from '@/server/schemas';
-import { ALL_EVENTS, pickEvent } from './events';
+import { ALL_EVENTS, isEventValue, pickEvent } from './events';
 import { matrixCodes } from './numbering';
 
 const A = '11111111-1111-4111-8111-111111111111';
@@ -66,5 +66,16 @@ describe('cambios nuevos de la matriz por evento', () => {
     expect(bulkResponsibleSchema.parse({ projectId: A, eventId: B, rubro: ' Carpas ', workerId: A, onlyUnassigned: false }).rubro).toBe('Carpas');
     expect(bulkResponsibleSchema.safeParse({ projectId: A, eventId: B, rubro: '', workerId: '', onlyUnassigned: true }).success).toBe(false);
     expect(bulkResponsibleSchema.safeParse({ projectId: A, eventId: 'x', rubro: '', workerId: A, onlyUnassigned: true }).success).toBe(false);
+  });
+});
+
+describe('isEventValue (evento recordado en la cookie)', () => {
+  it('acepta un identificador de evento o «todos» y rechaza lo demás', () => {
+    expect(isEventValue('8b8ee632-8c46-4896-a1ad-27dff8305156')).toBe(true);
+    expect(isEventValue(ALL_EVENTS)).toBe(true);
+    expect(isEventValue('')).toBe(false);
+    expect(isEventValue(null)).toBe(false);
+    expect(isEventValue('quito')).toBe(false);
+    expect(isEventValue('8b8ee632; path=/')).toBe(false);
   });
 });

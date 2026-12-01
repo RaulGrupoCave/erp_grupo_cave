@@ -13,7 +13,7 @@ import { ACTIVITY_STATUS } from '@/lib/labels';
 import { can } from '@/domain/access/permissions';
 import { compactCodes } from '@/lib/numbering';
 import { requirePageUser } from '@/server/auth';
-import { getCurrentProject } from '@/server/current-project';
+import { getCurrentProject, requestedEvent } from '@/server/current-project';
 import { db } from '@/server/db';
 import { loadMatrixView, type MatrixView } from '@/server/matrix';
 
@@ -388,7 +388,7 @@ export default async function PlanificacionPage({
   const project = await getCurrentProject();
   if (!project) return <ModuleEmpty title={TITLE} subtitle={SUBTITLE} reason="project" canCreate={canCreate} />;
   const query = await searchParams;
-  const view = await loadMatrixView(project.id, user, query.evento);
+  const view = await loadMatrixView(project.id, user, await requestedEvent(query.evento));
   if (!view) return <ModuleEmpty title={TITLE} subtitle={SUBTITLE} reason="matrix" canCreate={canCreate} />;
 
   // El empleado de campo no ve la vista del cliente (es de todo el proyecto).
