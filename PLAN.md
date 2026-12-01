@@ -8,7 +8,7 @@ Solo lo pendiente. Lo terminado se retiró el 2026-11-30: sus decisiones vigente
 | --- | --- |
 | **Respaldos de Supabase: base y archivos (parte S8)** | **Implementado (2026-11-30); falta la puesta en marcha del usuario:** la carpeta de destino, la tarea semanal y la base `erp_restauracion` para la restauración de prueba. Detalle abajo |
 | Publicación y prueba en celular (parte S7) | **Por confirmar.** El código está en Netlify según el historial (`a13cb21`, `39620ab`); `68aea7f` no se ha subido. Faltan el subdominio y la prueba de ingreso y fotos desde un celular real |
-| Fotos en lote ubicadas con IA en Ejecución (parte IA2) | **Propuesto (2026-12-01)**, pendiente de aprobación y de las decisiones IA2-D1…D5. Detalle abajo |
+| Fotos en lote ubicadas con IA en Ejecución (parte IA2) | **Completado (2026-12-01)**; `0017` en `erp`, `erp_test` y Supabase (2026-12-01, respaldo previo en `dumps/antes-de-migrar/2026-12-01_1519`; permisos de `erp_app` y RLS comprobados). La ubicación con IA espera al adaptador (etapa C). **Pendiente:** commit y publicar. Detalle abajo |
 | Adaptador de IA (etapa C, subfase 1.3) | **Bloqueado:** el usuario debe elegir proveedor y tener clave de API |
 | Crear actividades y controles previos (parte O1) | **Completado (2026-11-30)**; `0016` aplicada en Supabase el 2026-11-30. **Pendiente:** commit y publicación del código. Detalle abajo |
 | Validación (subfase 1.5) | **Sin plan:** TDR reales de distinto formato; criterios de calidad acordados con la empresa. Depende de la IA |
@@ -30,12 +30,20 @@ Cada punto necesita su propio plan y aprobación.
 
 | Campo | Valor |
 | --- | --- |
-| Estado | **Propuesto** (pendiente de aprobación del usuario) |
+| Estado | **Completado (2026-12-01)**. Aprobado por el usuario el 2026-12-01 con las recomendaciones IA2-D1…D5 |
 | Pedido | «Dejar preparado otro acceso para que, cuando la IA esté conectada, se pueda usar de inmediato: en Ejecución subir todas las imágenes y que, con un prompt, el agente las coloque en el lugar que corresponda» |
 | Alcance | Bandeja de fotos por evento en Ejecución, ubicación manual desde la bandeja (funciona ya, sin IA), y todo lo necesario para la ubicación con IA salvo el adaptador del proveedor (que llega con la etapa C) |
 | Fuera de alcance | Instalar un SDK o llamar a una IA real; reconocer fotos de comprobantes de pago; publicar evidencias al cliente (Fase 7) |
 
-### Qué hay hoy
+### Resultado (2026-12-01)
+
+- **Hecho:** migración `0017` (`photo_batches`, `photo_inbox`), repositorio `packages/db/src/repositories/photo-inbox.ts`, contrato `domain/evidence-placement/contract.ts` (`evidence-placement-v1`), prompt `prompts/evidencias-ubicacion/v1.ts`, método opcional `placeImages` y capacidad `imageInput` en la interfaz de IA, servicio `server/services/evidence-placement.ts`, orquestador `server/placement-runner.ts`, carga `server/services/inbox-upload.ts`, acciones `server/actions/photo-inbox.ts`, rutas `api/proyectos/[id]/bandeja` (subir) y `api/bandeja/[id]` (ver), pantalla `operacion/ejecucion/bandeja` y botón «Subir fotos en lote» con contador en Ejecución. Permiso `evidence.batch` (superusuario y empleado de campo).
+- **Pruebas:** `@erp/db` 142 (incluye `photo-inbox.test.ts` contra `erp_test`); `web` 201 (contrato, servicio con IA simulada, carga a la bandeja, estado de la IA, permisos y cobertura de `authorize`). `tsc`, ESLint (solo las 2 advertencias previas de `inline.tsx`) y `pnpm build` sin errores. En el navegador (local, Graduaciones UNEMI › Guayaquil): subida de 2 imágenes sintéticas, ubicación manual de una en un ítem (aparece en su página), descarte de la otra y borrado de la de prueba; sin archivos huérfanos; vista a 375 px sin desbordes. Quedan en `audit_log` local los registros de esa prueba (el historial no se borra).
+- **Diferencias con el plan:** al guardar en un ítem, la foto **sale de la bandeja** (no se conserva con `evidence_id`); el archivo es el mismo. El límite de 60 fotos se aplica por pedido: si hay más, se envían las primeras 60 y se avisa. El empleado de campo solo ve en la bandeja las fotos que subió él. Una ubicación en curso por usuario y evento.
+- **Incidente:** el volcado previo de la base local falló (la carpeta no existía) y `0017` se aplicó igual porque los comandos estaban encadenados. `0017` solo crea tablas; la copia se hizo después en `dumps/local-despues-0017`.
+- **Para usarla con IA:** el adaptador de la etapa C debe implementar `placeImages` (imágenes JPEG con su referencia, `system`, `user` y el esquema) y declarar `imageInput: true`. La pantalla se habilita sola. Antes de enviar fotos reales: autorización del usuario (IA2-D4) y revisar los límites de duración del hosting.
+
+### Qué había (antes de IA2)
 
 - Las fotos se suben **ítem por ítem** (`EvidenceUploader`, botón de la columna «Fotos»), con subida directa firmada a Supabase Storage y validación por contenido y hash (`server/services/evidence-upload.ts`).
 - La capa de IA (`integrations/ai/`) solo sabe extraer un TDR: `AiProviderAdapter.extract`. No hay adaptador registrado.

@@ -230,7 +230,7 @@ La interfaz reproduce el estilo del prototipo `CAVE-ERP-v3`. Se toma su diseño,
 
 ### Modelo de datos
 
-Migraciones `0001`–`0016` aplicadas en `erp`, `erp_test` y Supabase (esquema `erp`). `0001`–`0005` (subfase 1.1) crearon `clients`, `events`, `tdr_documents`, `tdr_extractions` y `tdr_items`; `0006` aplicó la terminología de §1 (renombró `events` a `projects` y añadió empresas, trabajadores y responsables). Las migraciones aplicadas no se editan: todo cambio va en una migración nueva.
+Migraciones `0001`–`0017` aplicadas en `erp`, `erp_test` y Supabase (esquema `erp`). `0001`–`0005` (subfase 1.1) crearon `clients`, `events`, `tdr_documents`, `tdr_extractions` y `tdr_items`; `0006` aplicó la terminología de §1 (renombró `events` a `projects` y añadió empresas, trabajadores y responsables). Las migraciones aplicadas no se editan: todo cambio va en una migración nueva.
 
 | Entidad | Responsabilidad | Estado |
 | --- | --- | --- |
@@ -256,6 +256,8 @@ La migración `0013` añade el trigger `app_users_create_link`: al crear un usua
 La migración `0014` (§2, Abastecimiento) añade `item_payment_receipts`: fotografías de comprobantes de pago por ítem, separadas de `item_evidences` (que ve el empleado de campo); el archivo va en el bucket privado de evidencias, carpeta `comprobantes/`.
 
 La migración `0015` (pedido del usuario, 2026-11-30; `PLAN.md`, parte M1) permite **varios responsables por ítem**: la clave de `tdr_item_assignments` pasa a ser (ítem, trabajador). En pantalla cada responsable se quita con ✕ y la lista añade otro; el empleado de campo alcanza los ítems donde figura entre los responsables, y los indicadores cuentan cada ítem una sola vez.
+
+La migración `0017` (`PLAN.md`, parte IA2; aplicada en `erp`, `erp_test` y Supabase) añade la **bandeja de fotos** por evento: `photo_inbox` (fotos subidas en lote sin ítem, con la propuesta de la IA) y `photo_batches` (pedidos de «Ubicar con IA»: proveedor, modelo, prompt, respuesta original y errores). La IA solo propone; guardar en un ítem lo hace el usuario y mueve la foto a `item_evidences` con el mismo archivo. Permiso `evidence.batch` (superusuario y empleado de campo, este solo con sus fotos y sus ítems).
 
 La migración `0016` (`PLAN.md`, parte O1) añade `event_id` opcional a `activities` y `pre_event_checks` (NULL = todo el proyecto) con el trigger `check_row_event_project` (el evento debe ser del mismo proyecto). Las pantallas muestran los del evento elegido más los de todo el proyecto.
 

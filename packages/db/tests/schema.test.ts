@@ -119,7 +119,7 @@ describe('estructura', () => {
     expect(rows[0]?.schema).toBe(config.schema);
   });
 
-  it('tiene las tablas de las migraciones 0001-0014', async () => {
+  it('tiene las tablas de las migraciones 0001-0017', async () => {
     const { rows } = await client.query<{ tablename: string }>(
       `SELECT tablename FROM pg_tables WHERE schemaname = $1 AND tablename <> 'pgmigrations' ORDER BY 1`,
       [config.schema],
@@ -137,6 +137,8 @@ describe('estructura', () => {
       'item_plans',
       'payment_allocations',
       'payments',
+      'photo_batches',
+      'photo_inbox',
       'pre_event_checks',
       'project_events',
       'projects',
@@ -171,6 +173,7 @@ describe('estructura', () => {
       'check_project_ficha_extraction',
       'check_row_event_project',
       'create_app_user_link',
+      'photo_inbox_check_proposed_item',
       'protect_tdr_extraction',
       'protect_tdr_items',
       'reject_audit_log_change',

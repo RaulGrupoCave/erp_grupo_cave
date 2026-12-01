@@ -54,6 +54,8 @@ export interface AiCapabilities {
   structuredOutput: boolean;
   /** Tamaño máximo de PDF que acepta, si se conoce. */
   maxPdfBytes: number | null;
+  /** Acepta imágenes (fotos de evidencia, parte IA2). Sin declarar = no. */
+  imageInput?: boolean;
 }
 
 export interface ExtractionRequest {
@@ -79,11 +81,31 @@ export interface ExtractionResponse {
   usage: TokenUsage | null;
 }
 
+/**
+ * Ubicación de fotos de evidencia (PLAN.md, parte IA2). Las imágenes ya llegan reducidas y en
+ * JPEG; cada una va precedida de su referencia (F1, F2…) en el orden de `images`.
+ */
+export interface ImagePlacementRequest {
+  model: string;
+  /** Instrucciones de sistema (prompt versionado). */
+  system: string;
+  /** Mensaje del usuario: indicaciones, lista de ítems y referencias de las fotos. */
+  user: string;
+  images: readonly { ref: string; bytes: Uint8Array; mimeType: 'image/jpeg' }[];
+  schema: { name: string; version: string; jsonSchema: Record<string, unknown> };
+  signal: AbortSignal;
+}
+
 export interface AiProviderAdapter {
   /** Identificador en minúsculas, igual a AI_PROVIDER y a tdr_extractions.provider. */
   readonly id: string;
   capabilities(model: string): AiCapabilities;
   extract(request: ExtractionRequest): Promise<ExtractionResponse>;
+  /**
+   * Propone el ítem de cada foto (parte IA2). Opcional: un adaptador que no lo implemente, o un
+   * modelo sin `imageInput`, da un error controlado `unsupported`. Devuelve el JSON sin validar.
+   */
+  placeImages?(request: ImagePlacementRequest): Promise<ExtractionResponse>;
 }
 
 /** Crea el adaptador con la clave leída de .env (solo en el servidor). */

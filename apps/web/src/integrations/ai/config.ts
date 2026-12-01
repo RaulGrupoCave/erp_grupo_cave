@@ -106,3 +106,19 @@ export function toPublicStatus(result: AiConfigResult): PublicAiStatus {
     ? { ready: true, providerLabel: result.config.providerLabel, model: result.config.model, problems: [] }
     : { ready: false, providerLabel: result.providerLabel, model: result.model, problems: result.problems };
 }
+
+/**
+ * Estado de la ubicación de fotos con IA (PLAN.md, parte IA2): además de la configuración común,
+ * el adaptador debe implementar `placeImages` y el modelo aceptar imágenes. Crear el adaptador no
+ * llama al proveedor.
+ */
+export function toPlacementStatus(result: AiConfigResult): PublicAiStatus {
+  const status = toPublicStatus(result);
+  if (!result.ready) return status;
+  const { config } = result;
+  const adapter = config.factory({ apiKey: config.apiKey });
+  const problems: string[] = [];
+  if (typeof adapter.placeImages !== 'function') problems.push(`El adaptador de ${config.providerLabel} todavía no sabe ubicar fotos.`);
+  else if (!adapter.capabilities(config.model).imageInput) problems.push(`El modelo ${config.model} no acepta imágenes.`);
+  return problems.length > 0 ? { ...status, ready: false, problems } : status;
+}

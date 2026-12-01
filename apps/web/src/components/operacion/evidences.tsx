@@ -6,6 +6,7 @@ import { formatBytes } from '@/lib/format';
 import { checkImageSize, IMAGE_ACCEPT, IMAGE_ERROR_MESSAGES } from '@/lib/image';
 import { prepareEvidenceUpload, removeEvidence } from '@/server/actions/evidences';
 import { preparePaymentReceiptUpload } from '@/server/actions/payment-receipts';
+import { prepareInboxUpload } from '@/server/actions/photo-inbox';
 import { InlineError, useInlineSave } from './inline';
 
 /** Fotografía elegida que todavía no se ha guardado en el servidor. */
@@ -25,10 +26,13 @@ const fileKey = (file: File) => `${file.name}:${file.size}:${file.lastModified}`
  * vista previa, sin enviarse) y solo se guardan al pulsar «Guardar». El servidor valida de
  * nuevo tamaño y contenido de cada archivo.
  *
- * `kind` elige el destino: fotografías de cumplimiento del ítem (Ejecución) o fotografías del
- * comprobante de pago del ítem (Abastecimiento, sin descripción).
+ * `kind` elige el destino: fotografías de cumplimiento del ítem (Ejecución), fotografías del
+ * comprobante de pago del ítem (Abastecimiento, sin descripción) o la bandeja de un evento
+ * (Ejecución › Subir fotos en lote, sin ítem todavía; parte IA2).
  */
-export function EvidenceUploader({ itemId, maxBytes, kind = 'evidence' }: { itemId: string; maxBytes: number; kind?: UploadKind }) {
+export function EvidenceUploader(props: UploaderProps) {
+  const { maxBytes } = props;
+  const kind = props.kind ?? 'evidence';
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
@@ -94,7 +98,7 @@ export function EvidenceUploader({ itemId, maxBytes, kind = 'evidence' }: { item
     for (const entry of queue) {
       patch(entry.key, { status: 'uploading', message: undefined });
       try {
-        const response = await sendPhoto(kind, itemId, entry.file, description);
+        const response = await sendPhoto(props, entry.file, description);
         const payload = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
         if (response.status === 201 && payload.ok) saved.push(entry.key);
         else patch(entry.key, { status: 'error', message: payload.error ?? 'No se pudo guardar la fotografía.' });
@@ -112,7 +116,15 @@ export function EvidenceUploader({ itemId, maxBytes, kind = 'evidence' }: { item
     }
     setNotice(
       failed === 0
-        ? { tone: 'ok', text: saved.length === 1 ? 'Se guardó 1 fotografía.' : `Se guardaron ${saved.length} fotografías.` }
+        ? {
+            tone: 'ok',
+            text:
+              kind === 'inbox'
+                ? `${saved.length === 1 ? 'Se subió 1 foto' : `Se subieron ${saved.length} fotos`} a la bandeja: ahora elige su ítem abajo.`
+                : saved.length === 1
+                  ? 'Se guardó 1 fotografía.'
+                  : `Se guardaron ${saved.length} fotografías.`,
+          }
         : {
             tone: 'error',
             text: `${saved.length === 0 ? 'No se guardó ninguna fotografía' : saved.length === 1 ? 'Se guardó 1' : `Se guardaron ${saved.length}`}; ${failed} ${
@@ -127,7 +139,7 @@ export function EvidenceUploader({ itemId, maxBytes, kind = 'evidence' }: { item
   return (
     <div className="p-4">
       <div className="flex flex-wrap items-end gap-3">
-        <div className={kind === 'receipt' ? 'hidden' : 'min-w-55 flex-1'}>
+        <div className={kind !== 'evidence' ? 'hidden' : 'min-w-55 flex-1'}>
           <label className="label" htmlFor="foto-descripcion">
             Descripción (opcional, se aplica a las fotos que guardes ahora)
           </label>
@@ -179,7 +191,7 @@ export function EvidenceUploader({ itemId, maxBytes, kind = 'evidence' }: { item
       </div>
       <p className="mt-2 text-[0.71875rem] text-mut">
         JPEG, PNG o WebP · máximo {formatBytes(maxBytes)} por foto · puedes elegir varias. Las fotos elegidas no se guardan hasta que
-        pulses «Guardar». En un celular, «Tomar foto» abre la cámara y «Elegir fotografías» la galería.
+        pulses «{kind === 'inbox' ? 'Subir a la bandeja' : 'Guardar'}». En un celular, «Tomar foto» abre la cámara y «Elegir fotografías» la galería.
       </p>
 
       {selected.length > 0 ? (
@@ -217,7 +229,11 @@ export function EvidenceUploader({ itemId, maxBytes, kind = 'evidence' }: { item
           </ul>
           <div className="mt-3 flex flex-wrap items-center gap-2.5">
             <button type="button" className="btn btn-p" disabled={busy || ready === 0} onClick={() => void saveAll()}>
-              {busy ? 'Guardando…' : `Guardar ${ready === 1 ? '1 fotografía' : `${ready} fotografías`}`}
+              {busy
+                ? 'Guardando…'
+                : kind === 'inbox'
+                  ? `Subir a la bandeja (${ready})`
+                  : `Guardar ${ready === 1 ? '1 fotografía' : `${ready} fotografías`}`}
             </button>
             <button type="button" className="btn" disabled={busy} onClick={() => discard(selected.map((entry) => entry.key))}>
               Descartar selección
@@ -236,9 +252,14 @@ export function EvidenceUploader({ itemId, maxBytes, kind = 'evidence' }: { item
 }
 
 /** Destino de las fotografías del cargador. */
-export type UploadKind = 'evidence' | 'receipt';
+export type UploadKind = 'evidence' | 'receipt' | 'inbox';
 
-const UPLOADS = {
+type UploaderProps = { maxBytes: number } & (
+  | { kind?: 'evidence' | 'receipt'; itemId: string }
+  | { kind: 'inbox'; projectId: string; eventId: string | null }
+);
+
+const ITEM_UPLOADS = {
   evidence: { prepare: prepareEvidenceUpload, path: 'evidencias' },
   receipt: { prepare: preparePaymentReceiptUpload, path: 'comprobantes' },
 } as const;
@@ -248,9 +269,12 @@ const UPLOADS = {
  * va del celular a Supabase Storage con un permiso de un solo uso y después se registra; si no,
  * se envía al servidor como formulario.
  */
-async function sendPhoto(kind: UploadKind, itemId: string, file: File, description: string): Promise<Response> {
-  const { prepare, path } = UPLOADS[kind];
-  const target = await prepare({ itemId, size: file.size, type: file.type });
+async function sendPhoto(props: UploaderProps, file: File, description: string): Promise<Response> {
+  const target = props.kind === 'inbox'
+    ? await prepareInboxUpload({ projectId: props.projectId, eventId: props.eventId, size: file.size, type: file.type })
+    : await ITEM_UPLOADS[props.kind ?? 'evidence'].prepare({ itemId: props.itemId, size: file.size, type: file.type });
+  const url = props.kind === 'inbox' ? `/api/proyectos/${props.projectId}/bandeja` : `/api/items/${props.itemId}/${ITEM_UPLOADS[props.kind ?? 'evidence'].path}`;
+  const extra: Record<string, string> = props.kind === 'inbox' ? (props.eventId ? { evento: props.eventId } : {}) : { descripcion: description };
   if (!target.ok) return Response.json({ ok: false, error: target.message }, { status: 400 });
   if (target.mode === 'direct') {
     const uploaded = await fetch(target.url, {
@@ -259,16 +283,16 @@ async function sendPhoto(kind: UploadKind, itemId: string, file: File, descripti
       headers: { 'content-type': file.type || 'application/octet-stream', 'x-upsert': 'false' },
     });
     if (!uploaded.ok) return Response.json({ ok: false, error: 'No se pudo subir la fotografía al almacenamiento.' }, { status: 502 });
-    return fetch(`/api/items/${itemId}/${path}`, {
+    return fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ key: target.key, filename: file.name, descripcion: description }),
+      body: JSON.stringify({ key: target.key, filename: file.name, ...extra }),
     });
   }
   const body = new FormData();
   body.append('foto', file);
-  body.append('descripcion', description);
-  return fetch(`/api/items/${itemId}/${path}`, { method: 'POST', body });
+  for (const [name, value] of Object.entries(extra)) body.append(name, value);
+  return fetch(url, { method: 'POST', body });
 }
 
 /** Botón que elimina una fotografía tras confirmar. */

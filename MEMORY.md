@@ -6,6 +6,7 @@
 - Código en `main` hasta `68aea7f` (`792ec33` «multiples responsables» ya está en origin; `68aea7f` todavía no). Netlify publica desde el repositorio; faltan el subdominio y la prueba en un celular real (S7).
 - Hecho en local y en commits: matriz editable y manual (etapa D), eventos por proyecto, Requerimiento con proveedor, P. unit y Subtotal editables y PDF, Planificación con Días, Abastecimiento con pagos en un paso y comprobantes (`0014`), informe PDF con fotos en Ejecución (`sharp`), varios responsables por ítem (`0015`, `pnpm db:assign:all`), catálogos en Administración, uso en celular.
 - IA: contrato, prompt, interfaz y orquestador listos; **falta el adaptador** (sin clave de API).
+- **Parte IA2 (2026-12-01, sin commit):** «Subir fotos en lote» en Ejecución → bandeja por evento (`0017` en `erp`, `erp_test` y Supabase desde el 2026-12-01), ubicación a mano ya usable; «Ubicar con IA» se habilita cuando el adaptador implemente `placeImages` e `imageInput`.
 
 ## 2. Decisiones aprobadas
 - BD local `grupo_cave_v1`, usuario `grupo_cave`, PostgreSQL 18.4; esquemas `erp` (dev) y `erp_test`. Evitar funciones exclusivas de PG 18 (Supabase es 17).
@@ -20,7 +21,7 @@
 - `apps/web`: shell por rol, auth `dev`/`supabase`, almacenamiento local/`supabase`, Requerimiento (`MatrixEditor`, `FichaProposal`, `EventMatrixTable`), Planificación, Abastecimiento (`payment-form.tsx`), Ejecución (checklist por evento, fotos, informe), Administración (Usuarios, Trabajadores, Proveedores), PDF en `server/pdf/`.
 
 ## 4. Archivos relevantes
-- `packages/db/migrations/0001`–`0016` (todas aplicadas también en Supabase; no editarlas; tras migrar Supabase, `db:supabase:setup --grants`; toda tabla nueva necesita `erp_app_all`).
+- `packages/db/migrations/0001`–`0017` (todas aplicadas también en Supabase; no editarlas; tras migrar Supabase, comprobar los permisos de `erp_app` (los privilegios por defecto ya los dan; el modo automático rechaza `db:supabase:setup --grants`); toda tabla nueva necesita `erp_app_all`).
 - `apps/web/scripts/local/` (ignorado): demo, JSON de Graduaciones y su conversor.
 - `dumps/` (ignorado): volcados de la base **local** antes de cada migración. `.env` y `.env.supabase` los mantiene el usuario: nunca versionarlos ni mostrarlos.
 

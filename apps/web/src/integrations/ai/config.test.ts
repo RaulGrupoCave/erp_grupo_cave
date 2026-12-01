@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readAiConfig, toPublicStatus } from './config';
+import { readAiConfig, toPlacementStatus, toPublicStatus } from './config';
 import type { AdapterFactory } from './types';
 
 const fakeFactory: AdapterFactory = () => ({
@@ -44,5 +44,20 @@ describe('configuración de IA', () => {
     const status = toPublicStatus(result);
     expect(status).toEqual({ ready: true, providerLabel: 'Anthropic (Claude)', model: 'modelo-y', problems: [] });
     expect(JSON.stringify(status)).not.toContain('clave-secreta');
+  });
+
+  it('la ubicación de fotos exige placeImages y un modelo con imágenes', () => {
+    const env = { AI_PROVIDER: 'anthropic', AI_MODEL: 'modelo-x', ANTHROPIC_API_KEY: 'clave' };
+    const without = toPlacementStatus(readAiConfig(env, only('anthropic')));
+    expect(without.ready).toBe(false);
+    expect(without.problems.join(' ')).toContain('todavía no sabe ubicar fotos');
+
+    const withPlacement: AdapterFactory = (options) => ({
+      ...fakeFactory(options),
+      capabilities: () => ({ pdfInput: true, structuredOutput: true, maxPdfBytes: null, imageInput: true }),
+      placeImages: async () => ({ output: {}, providerRequestId: null, providerResponseId: null, usage: null }),
+    });
+    expect(toPlacementStatus(readAiConfig(env, () => withPlacement))).toMatchObject({ ready: true, problems: [] });
+    expect(toPlacementStatus(readAiConfig({}, none)).ready).toBe(false);
   });
 });

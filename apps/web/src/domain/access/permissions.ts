@@ -59,6 +59,11 @@ export const PERMISSIONS = [
   'evidence.read',
   /** Subir fotografías de evidencia (campo: solo en sus ítems). */
   'evidence.upload',
+  /**
+   * Subir fotos en lote a la bandeja de un evento, ubicarlas (a mano o con IA) y descartarlas
+   * (PLAN.md, parte IA2, IA2-D2; campo: solo sus fotos y sus ítems).
+   */
+  'evidence.batch',
   /** Eliminar las fotografías que subió uno mismo (campo: solo en sus ítems). */
   'evidence.delete_own',
   /** Eliminar cualquier fotografía. */
@@ -90,6 +95,7 @@ const ROLE_PERMISSIONS: Readonly<Record<UserRole, ReadonlySet<Permission>>> = {
     'checks.update',
     'evidence.read',
     'evidence.upload',
+    'evidence.batch',
     'evidence.delete_own',
   ]),
   accounting: new Set<Permission>([

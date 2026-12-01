@@ -17,6 +17,7 @@ describe('permisos por rol', () => {
       'checks.update',
       'evidence.read',
       'evidence.upload',
+      'evidence.batch',
       'evidence.delete_own',
     ]);
     for (const denied of ['items.assign', 'items.plan_contract', 'schedule.write', 'checks.manage', 'procurement.read', 'tdr.read', 'users.manage'] as const) {
@@ -25,7 +26,7 @@ describe('permisos por rol', () => {
   });
 
   it('contabilidad lee todo y solo cambia proveedor, precio y subtotal de los ítems', () => {
-    const writes = PERMISSIONS.filter((p) => /\.(write|manage|assign|update|plan_contract|upload|delete_own|delete_any|edit)$/.test(p));
+    const writes = PERMISSIONS.filter((p) => /\.(write|manage|assign|update|plan_contract|upload|batch|delete_own|delete_any|edit)$/.test(p));
     for (const permission of writes) expect(can('accounting', permission)).toBe(false);
     expect(can('accounting', 'items.plan_cost')).toBe(true);
     expect(can('accounting', 'procurement.read')).toBe(true);

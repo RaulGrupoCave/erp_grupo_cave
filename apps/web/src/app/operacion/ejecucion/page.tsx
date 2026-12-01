@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { listPreEventChecks, listWorkers, MOUNT_STATUSES } from '@erp/db';
+import { countInboxPhotos, listPreEventChecks, listWorkers, MOUNT_STATUSES } from '@erp/db';
 import { EventChecklist } from '@/components/operacion/event-checklist';
-import { EventTabs } from '@/components/operacion/events';
+import { EventTabs, eventHref } from '@/components/operacion/events';
 import { CheckResultSelect, MountSelect } from '@/components/operacion/inline';
 import { CheckQuickAdd, CheckRowActions, CopyChecksForm } from '@/components/operacion/schedule';
 import { DemoBanner, Kpis, ModuleEmpty, ProductCell, RowList, ScopeBanner, StepDots } from '@/components/operacion/shared';
@@ -57,6 +57,11 @@ export default async function EjecucionPage({ searchParams }: { searchParams: Pr
   // Sin fotografía y además sin ningún pago: lo que más urge revisar antes del evento. Sin
   // acceso a los pagos, la alerta es solo la falta de fotografía.
   const alerts = items.filter((item) => item.evidenceCount === 0 && (!showPayments || item.paymentStatus === 'unpaid')).length;
+  // Fotos subidas en lote que todavía no están en un ítem (PLAN.md, parte IA2, IA2-D5).
+  const canBatch = can(user.role, 'evidence.batch') && (view.events.length === 0 || view.event !== null);
+  const inboxCount = canBatch
+    ? await countInboxPhotos(db(), { projectId: project.id, eventId: view.event?.id ?? null, uploadedBy: view.scoped ? user.id : null })
+    : 0;
 
   return (
     <>
@@ -64,17 +69,29 @@ export default async function EjecucionPage({ searchParams }: { searchParams: Pr
         title={TITLE}
         subtitle={SUBTITLE}
         actions={
-          can(user.role, 'evidence.read') ? (
-            // Descarga directa: el servidor arma el PDF con los ítems que el usuario ve y sus fotografías.
-            <a
-              href={executionReportHref(project.id, view.event?.id ?? null)}
-              className="btn btn-p"
-              download
-              title={`${view.scoped ? 'Informe con tus ítems' : 'Informe con todos los ítems'}${view.event ? ` de ${view.event.name}` : ''} y sus fotografías`}
-            >
-              Generar informe
-            </a>
-          ) : undefined
+          <>
+            {canBatch ? (
+              <Link
+                href={eventHref('/operacion/ejecucion/bandeja', view.event?.id ?? null)}
+                className="btn"
+                title="Subir todas las fotos del evento y ubicarlas en sus ítems, a mano o con IA"
+              >
+                ◎ Subir fotos en lote
+                {inboxCount > 0 ? <Pill tone="wa">{inboxCount} en bandeja</Pill> : null}
+              </Link>
+            ) : null}
+            {can(user.role, 'evidence.read') ? (
+              // Descarga directa: el servidor arma el PDF con los ítems que el usuario ve y sus fotografías.
+              <a
+                href={executionReportHref(project.id, view.event?.id ?? null)}
+                className="btn btn-p"
+                download
+                title={`${view.scoped ? 'Informe con tus ítems' : 'Informe con todos los ítems'}${view.event ? ` de ${view.event.name}` : ''} y sus fotografías`}
+              >
+                Generar informe
+              </a>
+            ) : null}
+          </>
         }
       />
       {view.demo ? <DemoBanner source={view.matrix.model} /> : null}
