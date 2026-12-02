@@ -12,7 +12,7 @@ export type ExtractionErrorCode = AiErrorKind | 'storage' | 'schema_mismatch' | 
 /** Mensajes seguros para el usuario: sin detalles internos del proveedor. */
 export const EXTRACTION_ERROR_MESSAGES: Record<ExtractionErrorCode, string> = {
   transient: 'El proveedor de IA no respondió correctamente después de varios intentos. Inténtalo más tarde.',
-  permanent: 'El proveedor de IA rechazó la solicitud. Revisa la clave y el modelo configurados en .env.',
+  permanent: 'El proveedor de IA rechazó la solicitud. Revisa la clave, el modelo y el saldo de la cuenta del proveedor (.env).',
   refusal: 'El modelo se negó a procesar el documento.',
   incomplete: 'La respuesta del modelo quedó incompleta (posible límite de salida del modelo).',
   context_limit: 'El documento es demasiado grande para el modelo configurado.',

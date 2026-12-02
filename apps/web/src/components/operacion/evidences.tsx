@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { formatBytes } from '@/lib/format';
 import { checkImageSize, IMAGE_ACCEPT, IMAGE_ERROR_MESSAGES } from '@/lib/image';
+import { MAX_PHOTOS_PER_BATCH } from '@/lib/photo-batch';
 import { prepareEvidenceUpload, removeEvidence } from '@/server/actions/evidences';
 import { preparePaymentReceiptUpload } from '@/server/actions/payment-receipts';
 import { prepareInboxUpload } from '@/server/actions/photo-inbox';
@@ -58,13 +59,32 @@ export function EvidenceUploader(props: UploaderProps) {
   }, [pendingCount]);
 
   function addFiles(files: File[]) {
-    setNotice(null);
+    // Bandeja: como máximo MAX_PHOTOS_PER_BATCH fotos pendientes de subir a la vez (parte IA3).
+    const known = new Set(selected.map((entry) => entry.key));
+    const fresh = files.filter((file) => {
+      const key = fileKey(file);
+      if (known.has(key)) return false;
+      known.add(key);
+      return true;
+    });
+    const room = kind === 'inbox' ? Math.max(0, MAX_PHOTOS_PER_BATCH - selected.length) : fresh.length;
+    const left = Math.max(0, fresh.length - room);
+    setNotice(
+      left > 0
+        ? {
+            tone: 'error',
+            text: `Se pueden subir ${MAX_PHOTOS_PER_BATCH} fotos a la vez: ${left === 1 ? 'quedó 1 sin añadir' : `quedaron ${left} sin añadir`}. Súbelas después de estas.`,
+          }
+        : null,
+    );
+    if (left > 0) files = fresh.slice(0, room);
     setSelected((current) => {
       const known = new Set(current.map((entry) => entry.key));
       const added: Selected[] = [];
       for (const file of files) {
         const key = fileKey(file);
         if (known.has(key)) continue;
+        if (kind === 'inbox' && current.length + added.length >= MAX_PHOTOS_PER_BATCH) break;
         known.add(key);
         const invalid = checkImageSize(file.size, maxBytes);
         added.push({
@@ -190,7 +210,7 @@ export function EvidenceUploader(props: UploaderProps) {
         </button>
       </div>
       <p className="mt-2 text-[0.71875rem] text-mut">
-        JPEG, PNG o WebP · máximo {formatBytes(maxBytes)} por foto · puedes elegir varias. Las fotos elegidas no se guardan hasta que
+        JPEG, PNG o WebP · máximo {formatBytes(maxBytes)} por foto · puedes elegir varias{kind === 'inbox' ? ` (hasta ${MAX_PHOTOS_PER_BATCH} a la vez)` : ''}. Las fotos elegidas no se guardan hasta que
         pulses «{kind === 'inbox' ? 'Subir a la bandeja' : 'Guardar'}». En un celular, «Tomar foto» abre la cámara y «Elegir fotografías» la galería.
       </p>
 

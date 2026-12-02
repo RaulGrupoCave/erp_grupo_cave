@@ -1,9 +1,10 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import { Pill } from '@/components/ui';
 import { formatBytes } from '@/lib/format';
+import { MAX_PHOTOS_PER_BATCH, photosToPlace, placementTandas } from '@/lib/photo-batch';
 import { discardInboxPhoto, placeInboxPhotos, requestPhotoPlacement } from '@/server/actions/photo-inbox';
 
 export interface InboxPhotoView {
@@ -218,21 +219,23 @@ export function InboxBoard({ photos, items }: { photos: readonly InboxPhotoView[
 }
 
 /**
- * «Ubicar con IA»: indicaciones libres y el botón. Sin IA lista, el botón queda desactivado y se
- * explica qué falta; la bandeja se sigue ubicando a mano. Una clave de operación por clic evita
- * pedidos repetidos por doble clic o reintento.
+ * «Ubicar con IA»: indicaciones libres y el botón (PLAN.md, parte IA3). Un clic toma hasta 60 fotos
+ * (primero las que aún no tienen propuesta), las divide en tandas de 15 y las envía una tras otra
+ * sin que el usuario haga nada más; cada tanda se procesa en el servidor y su propuesta aparece al
+ * terminar. Cada tanda lleva su clave de operación (evita repetidos por doble clic o reintento).
+ * Sin IA lista, el botón queda desactivado y se explica qué falta.
  */
 export function PlacementPanel({
   projectId,
   eventId,
-  photoCount,
+  photos,
   ready,
   problems,
   running,
 }: {
   projectId: string;
   eventId: string | null;
-  photoCount: number;
+  photos: readonly { id: string; proposed: boolean }[];
   ready: boolean;
   problems: readonly string[];
   running: boolean;
@@ -240,8 +243,57 @@ export function PlacementPanel({
   const router = useRouter();
   const [instructions, setInstructions] = useState('');
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const [pending, startTransition] = useTransition();
-  const disabled = !ready || running || pending || photoCount === 0;
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const busy = progress !== null;
+  const disabled = !ready || running || busy || photos.length === 0;
+
+  // Avisa antes de cerrar o recargar la pestaña mientras quedan tandas por enviar.
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [busy]);
+
+  async function placeAll() {
+    const tandas = placementTandas(photosToPlace(photos));
+    if (tandas.length === 0) return;
+    const keys = tandas.map(() => crypto.randomUUID());
+    const total = tandas.reduce((sum, tanda) => sum + tanda.length, 0);
+    let done = 0;
+    let placed = 0;
+    let reviewed = 0;
+    setMessage(null);
+    setProgress({ done, total });
+    try {
+      for (const [index, tanda] of tandas.entries()) {
+        const result = await requestPhotoPlacement({ projectId, eventId, instructions, inboxIds: tanda, idempotencyKey: keys[index]! }).catch(() => ({
+          ok: false as const,
+          message: 'Se perdió la conexión con el servidor.',
+        }));
+        if (!result.ok) {
+          const before = done > 0 ? ` Las ${done} fotos anteriores ya tienen su propuesta; vuelve a pulsar «Ubicar con IA» para seguir con las que faltan.` : '';
+          setMessage({ ok: false, text: `${result.message}${before}` });
+          return;
+        }
+        done += tanda.length;
+        placed += result.placed;
+        reviewed += result.total;
+        setProgress({ done, total });
+        router.refresh();
+      }
+      setMessage({
+        ok: true,
+        text: `La IA revisó ${reviewed === 1 ? '1 foto' : `${reviewed} fotos`} y propuso ítem para ${placed}. Revisa la bandeja y pulsa «Guardar en sus ítems».`,
+      });
+    } finally {
+      setProgress(null);
+      router.refresh();
+    }
+  }
+
+  const pendingCount = photosToPlace(photos).length;
+  const rest = photos.filter((photo) => !photo.proposed).length - MAX_PHOTOS_PER_BATCH;
 
   return (
     <div className="p-4">
@@ -253,7 +305,7 @@ export function PlacementPanel({
         className="field min-h-20"
         maxLength={2000}
         value={instructions}
-        disabled={pending || running}
+        disabled={busy || running}
         placeholder="Por ejemplo: fotos del montaje del auditorio; las de pantallas LED van a video y las de sillas a mobiliario."
         onChange={(event) => setInstructions(event.currentTarget.value)}
       />
@@ -262,20 +314,16 @@ export function PlacementPanel({
           type="button"
           className="btn btn-g"
           disabled={disabled}
-          title={!ready ? problems.join(' ') : photoCount === 0 ? 'Sube fotos a la bandeja primero.' : undefined}
-          onClick={() => {
-            const idempotencyKey = crypto.randomUUID();
-            setMessage(null);
-            startTransition(async () => {
-              const result = await requestPhotoPlacement({ projectId, eventId, instructions, idempotencyKey });
-              setMessage({ ok: result.ok, text: result.message });
-              if (result.ok) router.refresh();
-            });
-          }}
+          title={!ready ? problems.join(' ') : photos.length === 0 ? 'Sube fotos a la bandeja primero.' : undefined}
+          onClick={() => void placeAll()}
         >
-          {running ? 'La IA está revisando…' : pending ? 'Enviando…' : '◆ Ubicar con IA'}
+          {busy ? `Ubicando ${progress.done} de ${progress.total}…` : running ? 'La IA está revisando…' : `◆ Ubicar con IA (${pendingCount})`}
         </button>
-        {message ? (
+        {busy ? (
+          <span role="status" className="text-xs text-mut">
+            No cierres esta página hasta que termine.
+          </span>
+        ) : message ? (
           <span role={message.ok ? 'status' : 'alert'} className={`text-xs ${message.ok ? 'text-ok' : 'text-ba'}`}>
             {message.text}
           </span>
@@ -287,8 +335,9 @@ export function PlacementPanel({
         </p>
       ) : (
         <p className="mt-2.5 text-[0.71875rem] text-mut">
-          La IA revisa hasta 60 fotos por pedido y solo propone: las de confianza alta llegan marcadas y nada se guarda en un ítem hasta que
-          pulses «Guardar en sus ítems». Las fotos se envían reducidas al proveedor de IA configurado.
+          Un clic revisa hasta {MAX_PHOTOS_PER_BATCH} fotos, primero las que aún no tienen propuesta
+          {rest > 0 ? ` (las otras ${rest} quedan para el siguiente clic)` : ''}. La IA solo propone: las de confianza alta llegan marcadas y nada se
+          guarda en un ítem hasta que pulses «Guardar en sus ítems». Las fotos se envían reducidas al proveedor de IA configurado.
         </p>
       )}
     </div>

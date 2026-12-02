@@ -26,6 +26,23 @@ Cada punto necesita su propio plan y aprobación.
 
 ---
 
+## Tarea propuesta: «Ubicar con IA» publicado en Netlify (parte IA3, 2026-12-02)
+
+| Campo | Valor |
+| --- | --- |
+| Estado | **Completado (2026-12-02)**, aprobado por el usuario el 2026-12-02. El TDR con IA queda en pausa por decisión del usuario; IA-A3 no se aplica |
+| Motivo | Hoy la ubicación corre en segundo plano dentro del proceso (`placement-runner.ts`, `void job()`): en local funciona, pero en Netlify la función puede congelarse al responder y el pedido nunca termina. Netlify limita cada función a **60 s** (no configurable), incluido el trabajo de `after()`/`waitUntil` (docs de Netlify, 2026-12-02) |
+
+- **Resultado:** `placement-runner.ts` procesa cada tanda antes de responder (`placeTanda`, tope 50 s; sin cola en segundo plano), `requestPhotoPlacement` recibe los ids de la tanda (máx. 15) y valida que estén en la bandeja que el usuario ve; `PlacementPanel` envía hasta 60 fotos (primero las sin propuesta) en tandas de 15 con avance y aviso al cerrar; `lib/photo-batch.ts` (+ pruebas) con los límites; la subida a la bandeja acepta 60 fotos a la vez (solo en pantalla: cada foto viaja por separado, el servidor no puede contar «a la vez»). Se usó una espera síncrona en lugar de `after()`: más simple y cabe en los 60 s.
+- **Verificado (2026-12-02, servidor local 3100 y base local; nada en Supabase):** 65 fotos elegidas → 60 añadidas y aviso; duplicados rechazados por hash; 23 fotos dibujadas en Guayaquil (187 ítems) → 2 tandas automáticas, 8,0 s y 5,0 s; propuestas guardadas y mostradas; con dibujos ambiguos la IA no ubicó ninguna y explicó el motivo. ≈ 35 000 tokens de entrada por tanda (la lista de 187 ítems pesa ≈ 20 000): ≈ US$ 0,08 por tanda, ≈ US$ 0,30–0,40 por 60 fotos. `typecheck`, 214 pruebas, `build` correctos. Las 23 fotos de prueba quedaron en la bandeja **local** de Guayaquil.
+- **Cambio:** cada pedido al servidor procesa **una tanda de hasta 15 fotos** (una llamada a la IA) dentro de `after()` de Next.js; el navegador envía las tandas una tras otra (60 fotos = 4 pedidos) y muestra el avance. Se mantienen el permiso `evidence.batch`, la idempotencia, `audit_log` y la revisión humana antes de guardar.
+- **Sin cambios de base de datos ni migraciones** (`photo_batches` ya admite un pedido por tanda). Nada se escribe en Supabase durante el desarrollo: pruebas con adaptador simulado y en la base local.
+- **Riesgo:** una tanda de 15 fotos con la lista completa de un evento grande podría acercarse a los 60 s; se mide en local y, si hace falta, se baja a 8–10 fotos por tanda.
+- **Netlify (lo hace el usuario):** variables `AI_PROVIDER=anthropic`, `AI_MODEL=claude-sonnet-5-5`, `ANTHROPIC_API_KEY` (alcance Functions) y volver a publicar. Publicar requiere commit y push de `96771a3` (bandeja), del adaptador y de IA3, con autorización del usuario.
+- **Privacidad (IA2-D4):** usarlo con fotos reales de Graduaciones envía esas fotos a Anthropic; requiere la autorización expresa del usuario.
+
+---
+
 ## Tarea propuesta: subir fotos en lote y ubicarlas con IA en Ejecución (parte IA2, 2026-12-01)
 
 | Campo | Valor |
@@ -262,13 +279,33 @@ Cada punto necesita su propio plan y aprobación.
 
 | Campo | Valor |
 | --- | --- |
-| Estado | **Bloqueado.** Hecho sin proveedor: contrato `tdr-v1`, prompt `tdr-extraccion-v1`, interfaz común, servicio, orquestador y pantalla de estado. Falta el adaptador |
-| Bloqueo | El usuario debe elegir proveedor (R-D6) y tener su clave de API |
+| Estado | **Adaptador listo (2026-12-01).** Anthropic con `claude-sonnet-5-5`; espera saldo en la cuenta para la primera prueba real (PDF sintético) |
+| Bloqueo | Saldo de la cuenta de Anthropic; autorización para TDR y fotos reales (IA-A2) |
 
 - **R-D6:** Anthropic (`@anthropic-ai/sdk`), OpenAI (`openai`) o Google (`@google/genai`). Antes de integrarlo se verifican en la documentación vigente la entrada PDF nativa, la salida estructurada y los límites. La clave la escribe el usuario en `.env`; enviar TDR reales requiere su autorización (si no, solo PDF sintéticos).
 - **R-D7:** el procesamiento corre dentro del servidor; antes de usarlo publicado se revisan los límites de duración de Netlify (posible trabajo en segundo plano).
 - **Pasos:** instalar el SDK aprobado; adaptador en `apps/web/src/integrations/ai/` registrado en `registry.ts`; pruebas con mock (respuesta válida, JSON inválido, incompleta, rechazada, vacía, timeout, doble clic); una prueba real solo con un PDF sintético o autorizado, con informe de tokens y duración.
 - **Riesgos:** coste y privacidad de las llamadas; PDF extensos que superen los límites del modelo (error controlado; dividir documentos requiere aprobación aparte, `AGENTS.md` §8); la importación de la propuesta solo se probó con una propuesta simulada.
+
+### Adaptador de Anthropic (2026-12-01, **completado**; aprobado por el usuario el 2026-12-01 con `claude-sonnet-5-5`)
+
+El usuario eligió **Anthropic** (R-D6) y puso `ANTHROPIC_API_KEY` y `AI_PROVIDER=anthropic` en `.env`; la cuenta aún no tiene saldo. Objetivo: que todo funcione en cuanto se recargue, sin tocar código.
+
+- **Dependencia:** `@anthropic-ai/sdk` (SDK oficial) en `apps/web`. Única dependencia nueva.
+- **Archivos:** `integrations/ai/anthropic.ts` (nuevo), `anthropic.test.ts` (nuevo, con cliente simulado), `registry.ts` (registrar `anthropic`), `.env.example` (modelo sugerido).
+- **`extract`:** PDF como bloque `document` en base64, `system` y `user` del prompt versionado, salida estructurada con `output_config.format` (JSON Schema `tdr-v1`, ya compatible: solo type, properties, required, additionalProperties, items, enum), en streaming con `finalMessage()` y `max_tokens` amplio (las matrices son largas), `signal` para el tiempo máximo. Reintentos del SDK en 0: los reintentos los controla el orquestador.
+- **`placeImages`:** imágenes JPEG en base64, cada una precedida de su referencia, con el esquema `evidence-placement-v1`. `imageInput: true`.
+- **Capacidades:** `pdfInput`, `structuredOutput`, `imageInput` = sí; `maxPdfBytes` ≈ 32 MB (límite de la petición; el PDF va en base64, por eso se deja margen: 22 MB).
+- **Errores (tipos del SDK, sin comparar textos):** 429, 5xx, 529 y conexión → `transient` (con `retry-after`); 401, 403, 404, 400 → `permanent`, salvo 400 por documento o contexto demasiado grande → `context_limit`; **saldo insuficiente** (400 de facturación) → `permanent` con el mensaje de la clave y el modelo; `stop_reason: refusal` → `refusal`; `max_tokens` → `incomplete`; texto no JSON → `invalid_output`; aborto → `timeout`.
+- **Uso:** guarda `request-id`, id del mensaje y tokens de entrada y salida.
+- **Configuración (decisión IA-A1):** `AI_MODEL` en `.env`. Recomendado `claude-opus-5-5` (el más capaz de uso general, US$ 4 / 20 por millón de tokens de entrada / salida). Alternativa más barata: `claude-sonnet-5-5` (US$ 2 / 10). Se puede cambiar en cualquier momento sin tocar código.
+- **Pruebas sin coste:** respuesta válida, JSON inválido, cortada, rechazo, 401, 429 con espera, saldo insuficiente, aborto, imágenes; `pnpm test`, `typecheck`, `lint`, `build`. Con la clave sin saldo se puede hacer **una** llamada real que debe devolver el error controlado de saldo (sin coste). La primera prueba con saldo, solo con un PDF sintético o autorizado (IA-A2).
+- **Resultado:** `integrations/ai/anthropic.ts` (+ 9 pruebas), registrado en `registry.ts`; `@anthropic-ai/sdk` 1.15.0. Streaming, salida estructurada, sin reintentos del SDK y sin respaldo a otro modelo (el modelo registrado es el que respondió). Mensaje `permanent` ahora menciona el saldo. `typecheck`, `test` (210), `build` correctos; lint sin errores nuevos. Llamada real mínima: la API aceptó la clave y respondió 400 «saldo insuficiente» (llega como `invalid_request_error`, no `billing_error`; se muestra como `permanent`, cuyo mensaje ya cita el saldo).
+- **Prueba real (2026-12-02, saldo de US$ 20, datos 100 % ficticios, sin base de datos: servicio con dependencias en memoria):**
+  - Fotos: 4 dibujos (sillas, pantalla, micrófono, paisaje) → 3 ubicadas con confianza alta y el paisaje sin ítem. 4 753 tokens, 3,7 s, ≈ US$ 0,01.
+  - TDR: **rechazado con 400**: la salida estructurada de Anthropic admite como máximo **16 campos con unión de tipos** (nullable) y `tdr-v1` tiene 17. Probado fuera del proyecto: escribiendo `incluye_iva` como `{"enum": [true, false, null]}` (equivalente exacto de `boolean | null`) la extracción funcionó: 8 ítems, ficha completa y válida contra zod, 10 091 tokens, 14 s, ≈ US$ 0,04. Excluyó el requisito de experiencia y la forma de pago; marcó la contradicción de micrófonos (3 vs 4) con `cant` null. Detalle: usó `subproducto` para la ciudad en las sillas.
+  - **Decisión IA-A3 (pendiente):** cambiar en `domain/tdr-extraction/contract.ts` solo la representación JSON Schema de `incluye_iva` (zod y el contrato no cambian, `tdr-v1` se mantiene) y añadir una prueba que limite a 16 los campos con unión. Queda en el límite: un campo nullable nuevo exigiría subir `schema_version` y rediseñar.
+- **Fuera de este paso:** usarlo publicado en Netlify (R-D7: una extracción larga puede superar el tiempo máximo de sus funciones; se revisa aparte) y enviar TDR o fotos reales (IA-A2: autorización del usuario).
 
 ---
 

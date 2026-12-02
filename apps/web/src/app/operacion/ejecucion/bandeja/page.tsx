@@ -94,7 +94,7 @@ export default async function BandejaPage({ searchParams }: { searchParams: Prom
           <PlacementPanel
             projectId={project.id}
             eventId={eventId}
-            photoCount={photos.length}
+            photos={photos.map((photo) => ({ id: photo.id, proposed: photo.batchId !== null }))}
             ready={ai.ready}
             problems={ai.problems}
             running={running}

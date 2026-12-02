@@ -5,12 +5,12 @@
 - **Respaldos (S8, 2026-11-30, sin commit):** `pnpm backup --dir=…` (semanal: base + Storage incremental, retención 8 semanales + 12 mensuales), `pnpm db:restore:check`, `scripts/respaldos/*.ps1` (tarea de Windows), volcado automático antes de `db:migrate:supabase`; guía `docs/RESPALDOS.md`. Probado con una copia real en `dumps/respaldo-prueba/`. Falta: carpeta del usuario, registrar la tarea, crear `erp_restauracion` (grupo_cave no puede crear bases) y probar la restauración.
 - Código en `main` hasta `68aea7f` (`792ec33` «multiples responsables» ya está en origin; `68aea7f` todavía no). Netlify publica desde el repositorio; faltan el subdominio y la prueba en un celular real (S7).
 - Hecho en local y en commits: matriz editable y manual (etapa D), eventos por proyecto, Requerimiento con proveedor, P. unit y Subtotal editables y PDF, Planificación con Días, Abastecimiento con pagos en un paso y comprobantes (`0014`), informe PDF con fotos en Ejecución (`sharp`), varios responsables por ítem (`0015`, `pnpm db:assign:all`), catálogos en Administración, uso en celular.
-- IA: contrato, prompt, interfaz y orquestador listos; **falta el adaptador** (sin clave de API).
+- **IA (2026-12-01, sin commit):** adaptador Anthropic listo (`integrations/ai/anthropic.ts`, SDK 1.15.0, `AI_MODEL=claude-sonnet-5-5`). Saldo de prueba US$ 20 (2026-12-02). «Ubicar con IA» por tandas de 15 desde el navegador (IA3, sin commit; Netlify corta a 60 s); TDR con IA en pausa por decisión del usuario (IA-A3 sin aplicar (Anthropic admite máx. 16 campos nullable en la salida estructurada; `tdr-v1` tiene 17). Pruebas reales solo con datos ficticios y sin base. Clave nueva: cambiar `ANTHROPIC_API_KEY` en `.env` y reiniciar el servidor.
 - **Parte IA2 (2026-12-01, sin commit):** «Subir fotos en lote» en Ejecución → bandeja por evento (`0017` en `erp`, `erp_test` y Supabase desde el 2026-12-01), ubicación a mano ya usable; «Ubicar con IA» se habilita cuando el adaptador implemente `placeImages` e `imageInput`.
 
 ## 2. Decisiones aprobadas
 - BD local `grupo_cave_v1`, usuario `grupo_cave`, PostgreSQL 18.4; esquemas `erp` (dev) y `erp_test`. Evitar funciones exclusivas de PG 18 (Supabase es 17).
-- pnpm workspace + TypeScript; migraciones SQL con node-pg-migrate + `pg`; nada se instala sin aprobación. Dependencias aprobadas recientes: `pdfkit`, `sharp`, `@supabase/supabase-js`, `@supabase/ssr`.
+- pnpm workspace + TypeScript; migraciones SQL con node-pg-migrate + `pg`; nada se instala sin aprobación. Dependencias aprobadas recientes: `@anthropic-ai/sdk`, `pdfkit`, `sharp`, `@supabase/supabase-js`, `@supabase/ssr`.
 - IA multiproveedor; proveedor y modelo solo en `.env`.
 - Usuarios (AGENTS.md §2): admin, field, accounting, supplier; permisos en código; `authorize` + `audit_log` en la misma transacción. Varios responsables por ítem; el campo alcanza los ítems donde figura.
 - Supabase: conexión remota solo con CA; app = rol `erp_app`; ingreso `AUTH_PROVIDER=supabase` con contraseña temporal; fotos con subida directa firmada; el usuario crea los usuarios. Un solo proyecto (producción); el local hace de pruebas (S-D2).
@@ -27,7 +27,7 @@
 
 ## 5. Tareas y bloqueos
 - S8 respaldos: implementado; pendiente la puesta en marcha del usuario y saber su plan de Supabase (S8-D1).
-- IA: el usuario elige proveedor y consigue la clave.
+- IA: primera prueba real con PDF sintético cuando haya saldo; TDR/fotos reales requieren autorización (IA-A2); Netlify: revisar duración (R-D7).
 - Parte O1 (2026-11-30, sin commit): crear, editar, borrar actividades y controles previos, por evento (`0016` en `erp` y `erp_test`), permiso `checks.manage`, `server/actions/schedule.ts`, `components/operacion/schedule.tsx`. `0016` aplicada en Supabase el 2026-11-30; falta commit y publicar.
 
 ## 6. Aprendizajes

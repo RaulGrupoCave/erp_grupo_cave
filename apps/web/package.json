@@ -19,6 +19,7 @@
     "start:supabase": "node scripts/start-supabase.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.15.0",
     "@erp/db": "workspace:*",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.2",

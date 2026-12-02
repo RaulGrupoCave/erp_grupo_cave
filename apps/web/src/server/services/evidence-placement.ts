@@ -20,7 +20,7 @@ export type PlacementErrorCode = AiErrorKind | 'storage' | 'schema_mismatch' | '
 /** Mensajes seguros para el usuario: sin detalles internos del proveedor. */
 export const PLACEMENT_ERROR_MESSAGES: Record<PlacementErrorCode, string> = {
   transient: 'El proveedor de IA no respondió correctamente después de varios intentos. Inténtalo más tarde.',
-  permanent: 'El proveedor de IA rechazó la solicitud. Revisa la clave y el modelo configurados.',
+  permanent: 'El proveedor de IA rechazó la solicitud. Revisa la clave, el modelo y el saldo de la cuenta del proveedor.',
   refusal: 'El modelo se negó a revisar las fotos.',
   incomplete: 'La respuesta del modelo quedó incompleta. Prueba con menos fotos.',
   context_limit: 'Las fotos o la lista de ítems superan el límite del modelo. Prueba con menos fotos.',

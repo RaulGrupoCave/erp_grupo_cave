@@ -26,7 +26,8 @@ import { audit, authorize, FORBIDDEN, type SessionUser } from '../auth';
 import { db } from '../db';
 import { toUserMessage } from '../errors';
 import { loadMatrixView } from '../matrix';
-import { MAX_PHOTOS_PER_BATCH, startPlacement } from '../placement-runner';
+import { MAX_PHOTOS_PER_BATCH, PHOTOS_PER_REQUEST } from '@/lib/photo-batch';
+import { placeTanda } from '../placement-runner';
 import { idSchema } from '../schemas';
 import { newInboxKey } from '../services/inbox-upload';
 import { fileStorage, maxEvidenceBytes } from '../storage';
@@ -182,19 +183,26 @@ export async function discardInboxPhoto(input: unknown): Promise<InlineResult> {
 }
 
 /**
- * «Ubicar con IA». Envía las fotos de la bandeja (las propias, para el empleado de campo; como
- * máximo MAX_PHOTOS_PER_BATCH) con la lista de ítems que el usuario ve en el evento. El navegador
- * genera `idempotencyKey` una vez por clic.
+ * «Ubicar con IA», una tanda (PLAN.md, parte IA3). El navegador divide en tandas de hasta
+ * PHOTOS_PER_REQUEST las fotos elegidas (como máximo MAX_PHOTOS_PER_BATCH por clic) y las envía una
+ * tras otra, cada una con su clave de operación; el servidor procesa la tanda antes de responder.
+ * Solo se aceptan fotos de la bandeja del evento que el usuario ve (las propias, para el empleado
+ * de campo) y se ofrecen los ítems que ve en ese evento.
  */
 export async function requestPhotoPlacement(input: {
   projectId: string;
   eventId: string | null;
   instructions: string;
+  inboxIds: readonly string[];
   idempotencyKey: string;
-}): Promise<{ ok: boolean; message: string }> {
+}): Promise<{ ok: true; placed: number; total: number } | { ok: false; message: string }> {
   const projectId = idSchema('Proyecto').safeParse(input?.projectId);
   const key = idSchema('Operación').safeParse(input?.idempotencyKey);
-  if (!projectId.success || !key.success) return { ok: false, message: 'Solicitud no válida.' };
+  const ids = Array.isArray(input?.inboxIds) ? input.inboxIds.map((id) => idSchema('Foto').safeParse(id)) : [];
+  if (!projectId.success || !key.success || ids.length === 0 || ids.length > PHOTOS_PER_REQUEST || ids.some((id) => !id.success)) {
+    return { ok: false, message: 'Solicitud no válida.' };
+  }
+  const requested = new Set(ids.map((id) => id.data as string));
   const auth = await authorize('evidence.batch', { projectId: projectId.data });
   if (!auth.ok) return auth;
   const instructions = typeof input.instructions === 'string' && input.instructions.trim() !== '' ? input.instructions.trim() : null;
@@ -208,13 +216,13 @@ export async function requestPhotoPlacement(input: {
       eventId,
       uploadedBy: scopeOf(auth.user).kind === 'all' ? null : auth.user.id,
     });
-    if (photos.length === 0) return { ok: false, message: 'La bandeja está vacía: sube fotos primero.' };
+    const sent = photos.filter((photo) => requested.has(photo.id));
+    if (sent.length === 0) return { ok: false, message: 'Esas fotos ya no están en la bandeja. Recarga la página.' };
     const view = await loadMatrixView(projectId.data, auth.user, eventId ?? undefined);
     const items = view && (view.event?.id ?? null) === eventId ? view.items : [];
     if (items.length === 0) return { ok: false, message: 'No hay ítems tuyos en este evento donde ubicar las fotos.' };
 
-    const sent = photos.slice(0, MAX_PHOTOS_PER_BATCH);
-    const result = await startPlacement({
+    const result = await placeTanda({
       projectId: projectId.data,
       eventId,
       eventName: event.event?.name ?? null,
@@ -233,14 +241,7 @@ export async function requestPhotoPlacement(input: {
     });
     if (!result.ok) return result;
     revalidatePath('/operacion/ejecucion/bandeja');
-    const rest = photos.length - sent.length;
-    return {
-      ok: true,
-      message:
-        rest > 0
-          ? `La IA está revisando ${sent.length} fotos; las otras ${rest} quedan para el siguiente pedido.`
-          : `La IA está revisando ${sent.length === 1 ? 'la foto' : `${sent.length} fotos`}.`,
-    };
+    return { ok: true, placed: result.placed, total: result.total };
   } catch (error) {
     return { ok: false, message: toUserMessage(error) };
   }
